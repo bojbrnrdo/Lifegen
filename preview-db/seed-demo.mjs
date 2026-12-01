@@ -160,11 +160,11 @@ console.log('seeded Youth Welfare people:', demoYouthIds.length);
 // list the portal filters on is not empty. Safe to re-run.
 if (demoYouthIds.length >= 2) {
   await db.query(
-    `UPDATE youth_welfare_follow_up_tasks SET person_id=$1 WHERE person_id=$3 AND task_type='data_verification'`,
-    [demoYouthIds[0], demoYouthIds[1], personIds[0]]);
+    `UPDATE youth_welfare_follow_up_tasks SET person_id=$1 WHERE person_id=$2 AND task_type='data_verification'`,
+    [demoYouthIds[0], personIds[0]]);
   await db.query(
-    `UPDATE youth_welfare_follow_up_tasks SET person_id=$1 WHERE person_id=$3 AND task_type='registration_review'`,
-    [demoYouthIds[1], demoYouthIds[0], personIds[1]]);
+    `UPDATE youth_welfare_follow_up_tasks SET person_id=$1 WHERE person_id=$2 AND task_type='registration_review'`,
+    [demoYouthIds[1], personIds[1]]);
 }
 
 // ---- VIP attendance: last 10 Sundays --------------------------------------

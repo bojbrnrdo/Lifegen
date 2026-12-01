@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import {signServicePass} from './service-qr.js';
 import { query, transaction, withState, runDomain, logAction, stateId, connectionHint } from './db.js';
+import { fillDemoNetworkMembers } from './demo-network-members.js';
 import { domain, today, httpError, fullNameSafe, DEFAULT_SETTINGS, isSunday } from './domain.js';
 import { peopleList, peopleSearch, dashboardRead } from './read-model.js';
 import { publicRouter, siteUrls, currentPrize } from './public-api.js';
@@ -154,7 +155,7 @@ const methods={
  
  createPerson:['people:write',true],updatePerson:['people:write',true],archivePerson:['people:delete',true],restorePerson:['people:delete',true],setPersonStatus:['people:write',true],deletePerson:['people:delete',true],
  dashboard:['dashboard:view',false],
- saveSettings:['settings:manage',true],demoStatus:['settings:manage',false],demoLoad:['settings:manage',true],demoRemove:['settings:manage',true],
+ saveSettings:['settings:manage',true],demoStatus:['settings:manage',false],demoLoad:['settings:manage',true],demoRemove:['settings:manage',true],fillDemoNetworkMembers:['settings:manage',true],
  users:['users:manage',false],roles:['users:manage',false],createUser:['users:manage',true],updateUser:['users:manage',true],system:['settings:manage',false],activity:['people:view',false],
  registrations:['registrations:manage',false],registerAdminVip:['registrations:manage',true],
  leaderScope:['lifegroups:view',false],lifegroupOverview:['lifegroups:view',false],lifegroups:['lifegroups:view',false],lifegroupOptions:['lifegroups:view',false],lifegroupNeeds:['lifegroups:view',false],lifegroupPeopleIndex:['lifegroups:view',false],lifegroupRecommend:['lifegroups:view',false],vipAssignmentPolicy:['lifegroups:view',false],saveVipAssignmentPolicy:['lifegroups:manage',true],lifegroup:['lifegroups:view',false],lifegroupProgress:['lifegroups:view',false],progressOverview:['lifegroups:view',false],networkCalendar:['lifegroups:view',false],networks:['lifegroups:view',false],network:['lifegroups:view',false],
@@ -410,6 +411,10 @@ app.post('/api/tracker/:method',async(req,res)=>{
  const args=req.body?.args||[];if(!Array.isArray(args)||args.length>6)throw httpError(400,'Invalid operation arguments.');
  const [permission,write]=methods[name];requirePermission(req.actor,permission);
  if(name==='leaderScope')return res.json(await resolveLeaderScope({query},req.actor));
+ if(name==='fillDemoNetworkMembers') {
+  if(req.actor.role_id!=='admin')throw httpError(403,'Only administrators can fill demo members.');
+  return res.json(await fillDemoNetworkMembers(req.actor));
+ }
  const leaderPolicy=await authorizeLinkedLeaderTrackerMethod({query},req.actor,name,args);
  if(name==='people' && leaderPolicy?.allowedCellIds)req.leaderCellIds=leaderPolicy.allowedCellIds;
  if(['demoLoad','demoRemove'].includes(name)&&production)throw httpError(403,'Demo-data tools are disabled in production.');

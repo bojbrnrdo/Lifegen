@@ -333,6 +333,7 @@ export async function renderLifegroups({main, query}) {
   </div>
 
   ${can('people:view')?html`<p class="lg-module-note">Manage the group hierarchy here. For full profiles, records, and search, open <a href="#/people">People directory ${icon('arrow-right',14)}</a>.</p>`:''}
+  ${document.querySelector('#app')?.dataset.demo === 'true' && can('settings:manage') ? html`<div class="card mb-2"><div class="card__body"><div class="row row--between" style="gap:12px;flex-wrap:wrap"><div><strong>Preview demo members</strong><p class="small muted">Fill active Cells across all Networks with fictional members, up to six per Cell. Existing members are preserved.</p></div><button type="button" class="btn" id="fillDemoNetworkMembers">Fill demo members</button></div></div></div>` : ''}
 
   <nav class="lg-tabs" role="tablist" aria-label="Lifegroups sections">
    ${TABS.map(t=>html`<button type="button" role="tab" class="lg-tabs__tab" id="lgTab-${t.id}" data-tab="${t.id}"
@@ -387,6 +388,15 @@ export async function renderLifegroups({main, query}) {
    </div>
   </details>
  </section>`;
+
+ main.querySelector('#fillDemoNetworkMembers')?.addEventListener('click', async event => {
+  const ok=await confirmDialog({title:'Fill demo members?',message:'Add fictional members to active Cells in all active Networks, up to six people per Cell. Existing members will not be changed. This is only available in the local preview.',confirmText:'Fill demo members'});
+  if(!ok)return;
+  await withLoading(event.currentTarget, async()=>{
+   try { const result=await api.fillDemoNetworkMembers(); toast(result.created ? `Added ${result.created} fictional members across ${result.cells} Cells.` : 'All active Cells are already filled, or no Cells exist.'); await renderLifegroups({main,query}); }
+   catch(e) { toast(e.message,'error'); }
+  });
+ });
 
  const openTab=(id,save=true)=>{
   const known=TABS.some(t=>t.id===id)?id:'directory';
