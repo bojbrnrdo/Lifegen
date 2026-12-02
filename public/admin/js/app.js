@@ -150,6 +150,19 @@ function navLink(href, key, label, ic, sub = false) {
   return `<a href="${href}" data-nav="${key}" class="${sub ? 'sub' : ''}">${ic ? icon(ic, 19).value : ''}${esc(label)}${badge}</a>`;
 }
 
+export function setDemoLoaded(loaded) {
+  state.demoLoaded = Boolean(loaded);
+  document.getElementById('demoDataBanner')?.remove();
+  const main = document.getElementById('main');
+  if (!state.demoLoaded || !main) return;
+  const banner = document.createElement('div');
+  banner.id = 'demoDataBanner';
+  banner.className = 'demo-banner alert alert--info';
+  banner.setAttribute('role', 'status');
+  banner.innerHTML = html`${icon('info', 18)}<span><b>Fictional demo data is loaded.</b> Sample records are marked and hidden from public-facing data.</span><a class="btn btn--sm" href="#/settings">Manage demo data</a>`.value;
+  main.before(banner);
+}
+
 function renderShell() {
   const u = state.user;
   const app = document.getElementById('app');
@@ -229,7 +242,7 @@ export async function boot() {
     return;
   }
   state.settings = status.settings || state.settings;
-  state.demoLoaded = status.demo_loaded;
+  state.demoLoaded = Boolean(status.demo_loaded);
   state.authDisabled = Boolean(status.auth_disabled);
   state.standalone = Boolean(status.standalone);
   state.preview = Boolean(status.preview); state.hostedPreview = Boolean(status.hosted_preview); state.deployHelper = Boolean(status.deploy_helper_enabled); state.serverToday = status.today; app.dataset.demo=state.preview?"true":"false"; app.dataset.recovery=status.setup_available?"true":"false";
@@ -268,6 +281,7 @@ export async function boot() {
   }
   state.user = status.user;
   renderShell();
+  setDemoLoaded(state.demoLoaded);
   route();
 }
 // Pending-registration badge: refreshed on every route change (cheap count query, admin only).

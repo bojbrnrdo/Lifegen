@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {leaderHierarchyProblem, validateNetworkInput} from '../src/lifegroups.js';
+import {leaderHierarchyProblem, validateGroupInput, validateNetworkInput} from '../src/lifegroups.js';
 
 const read=path=>readFileSync(new URL(path,import.meta.url),'utf8');
 const view=read('../public/admin/js/views/lifegroups.js');
@@ -43,6 +43,13 @@ test('Networks nest exactly one level under a pastor',()=>{
   const flat=validateNetworkInput({name:'Standalone',gender:'girls'},null,null);
   assert.equal(flat.parent_network_id,null);
   assert.throws(()=>validateNetworkInput({name:'Self',gender:'boys',parent_network_id:4},null,4),/cannot be under itself/);
+});
+
+test('normal CRUD cannot mark real Groups or Networks as demo-owned',()=>{
+  assert.equal(validateGroupInput({name:'Real Cell',gender:'boys',is_demo:true}).is_demo,false);
+  assert.equal(validateNetworkInput({name:'Real Network',gender:'boys',is_demo:true}).is_demo,false);
+  assert.equal(validateGroupInput({name:'Demo Cell',gender:'boys'},{name:'Demo Cell',gender:'boys',is_demo:true}).is_demo,true);
+  assert.equal(validateNetworkInput({name:'Demo Network',gender:'boys'},{name:'Demo Network',gender:'boys',is_demo:true},7).is_demo,true);
 });
 
 test('the server refuses a grandchild Network',()=>{

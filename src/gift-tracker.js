@@ -27,7 +27,7 @@ const GIFT_ORDER = `CASE WHEN g.marked_at IS NOT NULL THEN 2
                          WHEN ${ATTENDED} >= ${GIFT_SUNDAYS_REQUIRED} THEN 0
                          ELSE 1 END`;
 
-export const GIFT_ROWS_SQL = `SELECT p.id AS person_id,p.full_name,p.person_code,
+export const GIFT_ROWS_SQL = `SELECT p.id AS person_id,p.full_name,p.person_code,p.is_demo,
    (SELECT vr.inviter FROM vip_registrations vr WHERE vr.person_id=p.id ORDER BY vr.id LIMIT 1) AS inviter,
    ${ATTENDED} AS sundays_attended,g.marked_at,g.marked_by_name
   FROM people p LEFT JOIN vip_gift_handouts g ON g.person_id=p.id
@@ -40,6 +40,7 @@ const shapeRow = (r) => ({
   person_id: String(r.person_id),
   full_name: r.full_name,
   person_code: r.person_code,
+  is_demo: Boolean(r.is_demo),
   inviter: r.inviter || null,
   sundays_attended: Number(r.sundays_attended) || 0,
   gift_given: Boolean(r.marked_at),

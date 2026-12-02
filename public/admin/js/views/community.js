@@ -78,7 +78,7 @@ export async function renderCommunity({ main }) {
         <td class="nowrap"><span class="badge badge--nodot ${typeOf(p).badge}">${typeOf(p).label}</span></td>
         <td class="nowrap">${p.is_anonymous ? html`<span class="muted">${icon('lock', 13)} Anonymous</span>` : (p.author || 'Anonymous')}</td>
         <td class="nowrap small muted">${fmtDateTime(p.created_at)}</td>
-        <td class="nowrap">${p.is_hidden ? raw('<span class="badge badge--inactive">Hidden</span>') : raw('<span class="badge badge--present">On the wall</span>')}</td>
+        <td class="nowrap">${p.is_hidden ? raw('<span class="badge badge--inactive">Hidden</span>') : p.is_demo ? raw('<span class="badge badge--demo badge--nodot">Hidden publicly</span>') : raw('<span class="badge badge--present">On the wall</span>')}${p.is_demo ? raw(' <span class="badge badge--demo badge--nodot">Demo data</span>') : ''}</td>
         <td class="nowrap">${p.prayer_count ?? 0}</td>
         <td class="nowrap row-actions">
           <button class="icon-btn" data-edit="${p.id}" aria-label="Edit post by ${authorLabel(p)}">${icon('edit', 15)}</button>
@@ -95,7 +95,7 @@ export async function renderCommunity({ main }) {
   function draw() {
     main.innerHTML = html`
       <div class="page-header">
-        <div><h1>Community board</h1><p class="sub">Prayer requests, testimonies and praise on the public prayer wall. Edit a message, hide a post from the wall, or delete it for good.</p></div>
+        <div><h1>Community board</h1><p class="sub">Manage public prayer requests, testimonies and praise. Demo-marked examples remain hidden from the public wall.</p></div>
         <div class="page-actions"><span class="small muted" id="cboardShown"></span></div>
       </div>
       <div class="card">
@@ -119,7 +119,7 @@ export async function renderCommunity({ main }) {
     if (!p) return;
     const modal = openModal({
       title: 'Edit post',
-      subtitle: 'Saved changes appear on the public prayer wall immediately.',
+      subtitle: p.is_demo ? 'Fictional demo post — it is always hidden from the public prayer wall.' : 'Saved changes appear on the public prayer wall immediately.',
       body: html`<form id="cboardForm" class="form-grid">
         <div class="field"><label for="cbfType">Type</label>
           <select id="cbfType" name="type">${Object.entries(TYPES).map(([k, t]) => html`<option value="${k}"${raw(k === p.type ? ' selected' : '')}>${t.label}</option>`)}</select>
@@ -161,7 +161,7 @@ export async function renderCommunity({ main }) {
           is_anonymous: anon.checked,
         });
         closeModal();
-        toast('Post updated — the wall shows the new version.', 'success');
+        toast(p.is_demo ? 'Demo post updated — it remains hidden from the public wall.' : 'Post updated — the wall shows the new version.', 'success');
         await load();
         renderTabs();
         renderBody();
@@ -176,7 +176,7 @@ export async function renderCommunity({ main }) {
     if (!p) return;
     try {
       await api.moderatePost(p.id, !p.is_hidden);
-      toast(p.is_hidden ? 'Post is back on the wall.' : 'Post hidden from the wall.', 'success');
+      toast(p.is_demo ? (p.is_hidden ? 'Demo post shown in the Admin list; it remains hidden publicly.' : 'Demo post hidden in the Admin list; it was already hidden publicly.') : (p.is_hidden ? 'Post is back on the wall.' : 'Post hidden from the wall.'), 'success');
       await load();
       renderTabs();
       renderBody();
@@ -189,7 +189,9 @@ export async function renderCommunity({ main }) {
     if (!p) return;
     const ok = await confirmDialog({
       title: 'Delete post',
-      message: `Permanently delete this ${typeOf(p).label.toLowerCase()} from ${esc(authorLabel(p))}? It disappears from the public wall and its prayer reactions are removed with it. This cannot be undone — hiding is safer if you may want it back.`,
+      message: p.is_demo
+        ? `Permanently delete this fictional demo ${typeOf(p).label.toLowerCase()} from ${esc(authorLabel(p))}? It is already hidden from the public wall; its prayer reactions will be removed too. This cannot be undone.`
+        : `Permanently delete this ${typeOf(p).label.toLowerCase()} from ${esc(authorLabel(p))}? It disappears from the public wall and its prayer reactions are removed with it. This cannot be undone — hiding is safer if you may want it back.`,
       confirmText: 'Delete post',
       danger: true,
     });

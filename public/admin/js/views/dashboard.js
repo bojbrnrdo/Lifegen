@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { state, can } from '../app.js';
+import { state, can, setDemoLoaded } from '../app.js';
 import { html, icon, fmtDate, fmtNum } from '../ui.js';
 
 /**
@@ -12,7 +12,7 @@ import { html, icon, fmtDate, fmtNum } from '../ui.js';
  */
 export async function renderDashboard({ main }) {
   const d = await api.dashboard();
-  state.demoLoaded = d.demo_loaded;
+  setDemoLoaded(d.demo_loaded);
 
   main.innerHTML = html`
     <div class="page-header dashboard-welcome">

@@ -115,7 +115,7 @@ try {
 
   const group = await json('/api/tracker/createLifegroup', {
     method: 'POST',
-    body: { args: [{ name: `Integration ${idempotencyKey.slice(0, 8)}`, gender: 'boys', is_demo: true }] },
+    body: { args: [{ name: `Integration ${idempotencyKey.slice(0, 8)}`, gender: 'boys' }] },
     auth: session,
   });
   groupId = Number(group.id);

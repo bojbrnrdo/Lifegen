@@ -11,6 +11,7 @@ import QRCode from 'qrcode';
 import {signServicePass} from './service-qr.js';
 import { query, transaction, withState, runDomain, logAction, stateId, connectionHint } from './db.js';
 import { fillDemoNetworkMembers } from './demo-network-members.js';
+import { demoDataStatus, loadDemoChurch, removeDemoChurch } from './demo-data.js';
 import { domain, today, httpError, fullNameSafe, DEFAULT_SETTINGS, isSunday } from './domain.js';
 import { peopleList, peopleSearch, dashboardRead } from './read-model.js';
 import { publicRouter, siteUrls, currentPrize } from './public-api.js';
@@ -167,6 +168,9 @@ const methods={
 const validId=v=>{const n=Number(v);if(!Number.isSafeInteger(n)||n<1)throw httpError(400,'Invalid record ID.');return n;};
 async function customMethod(req,name,args) {
  const actor=req.actor;
+ if(name==='demoStatus')return demoDataStatus();
+ if(name==='demoLoad')return loadDemoChurch(actor);
+ if(name==='demoRemove')return removeDemoChurch(actor);
  // Hot read paths: answer from narrow SQL queries instead of loading every tracker table.
  if(name==='dashboard')return dashboardRead();
  // The printed check-in QR identifies a Sunday, not a `services` row: that table
@@ -194,7 +198,7 @@ async function customMethod(req,name,args) {
   const now=new Date(today()+'T12:00:00');
   const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
   const from=iso(new Date(now.getFullYear(),now.getMonth()-1,1)),to=iso(new Date(now.getFullYear(),now.getMonth()+months+1,1));
-  const stored=(await storedEvents(from,to,{includeDrafts:true})).map(e=>({...e,date:e.event_date}));
+  const stored=(await storedEvents(from,to,{includeDrafts:true,includeDemo:true})).map(e=>({...e,date:e.event_date}));
   return {from,to,today:today(),labels:CATEGORY_LABELS,events:mergeWithWeeklySundays(stored,from,to)};
  }
  if(name==='saveCalendarEvent')return transaction(async client=>{
@@ -228,7 +232,7 @@ async function customMethod(req,name,args) {
  if(name==='registrations'){
   const p=args[0]||{},filter=['new','reviewed'].includes(p.status)?p.status:null;
   const t=today(),monthStart=t.slice(0,8)+'01';
-  const {rows}=await query('SELECT v.id,v.person_id,v.full_name,v.age,v.school,v.inviter,v.contact,v.review_status,v.created_at,v.reviewed_at,p.person_code,p.status AS person_status,coalesce(a.sundays_attended,0)::int AS sundays_attended FROM vip_registrations v JOIN people p ON p.id=v.person_id LEFT JOIN LATERAL (SELECT count(DISTINCT c.date_key)::int AS sundays_attended,min(c.date_key)::text AS first_attended,max(c.date_key)::text AS last_attended FROM vip_checkins c JOIN vip_registrations cj ON cj.id=c.registration_id WHERE cj.person_id=p.id AND c.status=\'valid\') a ON true WHERE ($1::text IS NULL OR v.review_status=$1) AND ($2::text=\'\' OR v.full_name ILIKE $2 OR coalesce(v.contact,\'\') ILIKE $2 OR coalesce(v.inviter,\'\') ILIKE $2) ORDER BY v.created_at DESC LIMIT 1000',[filter,p.q?`%${String(p.q).slice(0,150)}%`:'']);
+  const {rows}=await query('SELECT v.id,v.person_id,v.full_name,v.age,v.school,v.inviter,v.contact,v.review_status,v.created_at,v.reviewed_at,p.person_code,p.status AS person_status,p.is_demo,coalesce(a.sundays_attended,0)::int AS sundays_attended FROM vip_registrations v JOIN people p ON p.id=v.person_id LEFT JOIN LATERAL (SELECT count(DISTINCT c.date_key)::int AS sundays_attended,min(c.date_key)::text AS first_attended,max(c.date_key)::text AS last_attended FROM vip_checkins c JOIN vip_registrations cj ON cj.id=c.registration_id WHERE cj.person_id=p.id AND c.status=\'valid\') a ON true WHERE ($1::text IS NULL OR v.review_status=$1) AND ($2::text=\'\' OR v.full_name ILIKE $2 OR coalesce(v.contact,\'\') ILIKE $2 OR coalesce(v.inviter,\'\') ILIKE $2) ORDER BY v.created_at DESC LIMIT 1000',[filter,p.q?`%${String(p.q).slice(0,150)}%`:'']);
   // Consecutive-week streak within the current month, capped at 4/4. A VIP needs
   // 4 Sundays IN A ROW (no specific week required). Missing a past Sunday resets
   // the streak; once a streak of 4 is reached the month is latched "complete".
@@ -358,11 +362,11 @@ async function customMethod(req,name,args) {
   },{write:true,actor});
  }
  if(name==='registration'){
-  const r=(await query('SELECT v.id,v.person_id,v.full_name,v.age,v.school,v.inviter,v.contact,v.review_status,v.created_at,v.reviewed_at,p.person_code,p.status AS person_status FROM vip_registrations v JOIN people p ON p.id=v.person_id WHERE v.id=$1',[validId(args[0])])).rows[0];if(!r)throw httpError(404,'Registration not found.');return r;
+  const r=(await query('SELECT v.id,v.person_id,v.full_name,v.age,v.school,v.inviter,v.contact,v.review_status,v.created_at,v.reviewed_at,p.person_code,p.status AS person_status,p.is_demo FROM vip_registrations v JOIN people p ON p.id=v.person_id WHERE v.id=$1',[validId(args[0])])).rows[0];if(!r)throw httpError(404,'Registration not found.');return r;
  }
  if(name==='reviewRegistration')return transaction(async client=>{const id=validId(args[0]);const r=(await client.query('UPDATE vip_registrations SET review_status=\'reviewed\',reviewed_by=$1,reviewed_at=now() WHERE id=$2 RETURNING id,person_id,review_status',[actor.id,id])).rows[0];if(!r)throw httpError(404,'Registration not found.');await logAction(client,actor,'vip_registrations',id,'reviewed');return r;});
- if(name==='recoverRegistration')return transaction(async client=>{const id=validId(args[0]),code='LG-'+randomToken();if(!(await client.query('UPDATE vip_registrations SET recovery_hash=$1 WHERE id=$2 RETURNING id',[hashToken(code),id])).rows.length)throw httpError(404,'Registration not found.');await logAction(client,actor,'vip_registrations',id,'recovery_code_rotated');return {recovery_code:code};});
- if(name==='pendingCheckins')return (await query('SELECT c.id,c.date_key,c.created_at,c.registration_id,v.person_id,v.full_name,p.person_code FROM vip_checkins c JOIN vip_registrations v ON v.id=c.registration_id JOIN people p ON p.id=v.person_id WHERE c.status=\'pending\' ORDER BY c.created_at DESC')).rows;
+ if(name==='recoverRegistration')return transaction(async client=>{const id=validId(args[0]),code='LG-'+randomToken();if(!(await client.query('UPDATE vip_registrations v SET recovery_hash=$1 FROM people p WHERE v.id=$2 AND p.id=v.person_id AND p.is_demo=false RETURNING v.id',[hashToken(code),id])).rows.length)throw httpError(404,'Registration not found.');await logAction(client,actor,'vip_registrations',id,'recovery_code_rotated');return {recovery_code:code};});
+ if(name==='pendingCheckins')return (await query('SELECT c.id,c.date_key,c.created_at,c.registration_id,v.person_id,v.full_name,p.person_code,p.is_demo FROM vip_checkins c JOIN vip_registrations v ON v.id=c.registration_id JOIN people p ON p.id=v.person_id WHERE c.status=\'pending\' ORDER BY c.created_at DESC')).rows;
  // Verifying a VIP check-in IS the attendance record now. The check-in row used
  // to be mirrored into a general `records` row as well; that table is gone, so
  // validating here is the whole write. It keeps VIP attendance in one place and
@@ -378,10 +382,20 @@ async function customMethod(req,name,args) {
   return {id,status};
  });
 
- if(name==='getPrize')return {value:await currentPrize(),month:today().slice(0,7)};
- if(name==='setPrize')return transaction(async client=>{const value=String(args[0]||'').trim();if(!value||value.length>1000)throw httpError(400,'Enter a prize description up to 1000 characters.');const month=today().slice(0,7);await client.query('INSERT INTO monthly_prizes(month,description) VALUES($1,$2) ON CONFLICT(month) DO UPDATE SET description=EXCLUDED.description,updated_at=now()',[month,value]);await logAction(client,actor,'monthly_prizes',month,'update');return {value,month};});
+ if(name==='getPrize'){
+  const month=today().slice(0,7);
+  const demoLoaded=Boolean((await query('SELECT EXISTS(SELECT 1 FROM people WHERE is_demo=true) AS loaded')).rows[0]?.loaded);
+  if(demoLoaded){const row=(await query('SELECT description FROM monthly_prizes WHERE month=$1 AND is_demo=true',[month])).rows[0];return {value:row?.description||'No prize set yet',month,is_demo:Boolean(row)};}
+  return {value:await currentPrize(),month,is_demo:false};
+ }
+ if(name==='setPrize')return transaction(async client=>{
+  const value=String(args[0]||'').trim();if(!value||value.length>1000)throw httpError(400,'Enter a prize description up to 1000 characters.');
+  const month=today().slice(0,7),demoLoaded=Boolean((await client.query('SELECT EXISTS(SELECT 1 FROM people WHERE is_demo=true) AS loaded')).rows[0]?.loaded);
+  await client.query('INSERT INTO monthly_prizes(month,description,is_demo) VALUES($1,$2,$3) ON CONFLICT(month,is_demo) DO UPDATE SET description=EXCLUDED.description,updated_at=now()',[month,value,demoLoaded]);
+  await logAction(client,actor,'monthly_prizes',month,'update',{is_demo:demoLoaded});return {value,month,is_demo:demoLoaded};
+ });
  if(name==='qrRegistration'){const {public_url}=siteUrls(req);let url=public_url+'#vip';if(public_url.startsWith('/'))url=`${req.protocol}://${req.get('host')}${url}`;return {url,svg:await QRCode.toString(url,{type:'svg',width:360,margin:2}),enabled:true};}
- if(name==='postsAdmin')return (await query('SELECT id,type,author,content,is_anonymous,is_hidden,created_at,(SELECT count(*)::int FROM prayer_reactions r WHERE r.post_id=community_posts.id) AS prayer_count FROM community_posts ORDER BY created_at DESC LIMIT 200')).rows;
+ if(name==='postsAdmin')return (await query('SELECT id,type,author,content,is_anonymous,is_hidden,is_demo,created_at,(SELECT count(*)::int FROM prayer_reactions r WHERE r.post_id=community_posts.id) AS prayer_count FROM community_posts ORDER BY created_at DESC LIMIT 200')).rows;
  if(name==='moderatePost')return transaction(async client=>{const id=validId(args[0]),hidden=args[1]===true;if(!(await client.query('UPDATE community_posts SET is_hidden=$1 WHERE id=$2 RETURNING id',[hidden,id])).rows.length)throw httpError(404,'Post not found.');await logAction(client,actor,'community_posts',id,hidden?'hide':'show');return {};});
  // Community board moderation — edit a post in place, or delete it for good
  // (prayer_reactions cascade with the post; every step is written to the audit log).
@@ -417,8 +431,6 @@ app.post('/api/tracker/:method',async(req,res)=>{
  }
  const leaderPolicy=await authorizeLinkedLeaderTrackerMethod({query},req.actor,name,args);
  if(name==='people' && leaderPolicy?.allowedCellIds)req.leaderCellIds=leaderPolicy.allowedCellIds;
- if(['demoLoad','demoRemove'].includes(name)&&production)throw httpError(403,'Demo-data tools are disabled in production.');
- if(name==='demoLoad'&&(await query('SELECT id FROM people WHERE NOT is_demo LIMIT 1')).rows.length)throw httpError(409,'Do not mix demo data with real records.');
  const groupResult=await handleLifegroupMethod(name,args,req.actor);
  const custom=groupResult===undefined?await customMethod(req,name,args):groupResult;
  let result=custom===undefined?await runDomain(name,args,req.actor,write):custom;

@@ -51,10 +51,17 @@ const PUBLIC_LEADERS_SQL = `SELECT g.id AS lifegroup_id,g.name AS lifegroup_name
    n.id AS network_id,n.name AS network_name,
    nlp.id AS network_leader_person_id,coalesce(nullif(btrim(concat_ws(' ',nlp.first_name,nlp.last_name)),''),n.leader_name) AS network_leader_name
   FROM lifegroups g
-  JOIN people p ON p.id=g.leader_person_id AND p.archived_at IS NULL
-  LEFT JOIN networks n ON n.id=g.network_id AND n.is_active
-  LEFT JOIN people nlp ON nlp.id=n.leader_person_id AND nlp.archived_at IS NULL
- WHERE g.is_active AND g.gender=$1
+  JOIN people p ON p.id=g.leader_person_id AND p.archived_at IS NULL AND p.is_demo=false
+  LEFT JOIN networks n ON n.id=g.network_id AND n.is_active AND n.is_demo=false
+  LEFT JOIN people nlp ON nlp.id=n.leader_person_id AND nlp.archived_at IS NULL AND nlp.is_demo=false
+ WHERE g.is_active AND g.is_demo=false AND g.gender=$1
+   AND NOT EXISTS (
+     SELECT 1 FROM networks related_network
+       LEFT JOIN networks parent_network ON parent_network.id=related_network.parent_network_id
+       LEFT JOIN people related_leader ON related_leader.id=related_network.leader_person_id
+      WHERE related_network.id=g.network_id
+        AND (related_network.is_demo=true OR related_leader.is_demo=true OR parent_network.is_demo=true)
+   )
    AND NOT EXISTS (SELECT 1 FROM networks xn WHERE xn.leader_person_id=g.leader_person_id AND xn.is_active)
  ORDER BY g.name ASC`;
 async function publicLeaders(groupGender, client = null) {
@@ -79,7 +86,7 @@ export function siteUrls(req) {
 }
 export async function readVip(req,client={query}) {
  const token=req.cookies?.lg_vip;if(!token)return null;
- const {rows}=await client.query('SELECT v.*,s.csrf_token,p.first_name,p.last_name,p.full_name AS person_name,p.status AS person_status FROM vip_sessions s JOIN vip_registrations v ON v.id=s.registration_id JOIN people p ON p.id=v.person_id WHERE s.token_hash=$1 AND s.expires_at>now()',[hashToken(token)]);
+ const {rows}=await client.query('SELECT v.*,s.csrf_token,p.first_name,p.last_name,p.full_name AS person_name,p.status AS person_status FROM vip_sessions s JOIN vip_registrations v ON v.id=s.registration_id JOIN people p ON p.id=v.person_id AND p.is_demo=false WHERE s.token_hash=$1 AND s.expires_at>now()',[hashToken(token)]);
  return rows[0]||null;
 }
 const vipShape=v=>({id:v.id,person_id:v.person_id,name:v.person_name||v.full_name,created_at:v.created_at});
@@ -90,7 +97,7 @@ async function startVipSession(client,registrationId) {
 }
 export async function currentPrize(client={query}) {
  const month=today().slice(0,7);
- const {rows}=await client.query('SELECT description FROM monthly_prizes WHERE month=$1',[month]);
+ const {rows}=await client.query('SELECT description FROM monthly_prizes WHERE month=$1 AND is_demo=false',[month]);
  if(rows[0])return rows[0].description;
  const old=(await client.query('SELECT value FROM settings WHERE key=\'monthly_prize\'')).rows[0]?.value;
  return typeof old==='string'?old:'No prize set yet';
@@ -267,7 +274,7 @@ publicRouter.post('/vip/restore',async(req,res)=>{
  const code=String(req.body?.recovery_code||req.body?.legacy_token||'').trim();if(code.length<16||code.length>200)throw httpError(400,'Enter your saved recovery code.');
  const col=req.body?.legacy_token?'legacy_token_hash':'recovery_hash';
  const result=await transaction(async client=>{
-  const v=(await client.query(`SELECT * FROM vip_registrations WHERE "${col}"=$1`,[hashToken(code)])).rows[0];if(!v)throw httpError(404,legacy?'The old portal could not be found in the imported records. Contact the LIFEGEN team.':'Recovery code not recognized. Check the code or ask a LIFEGEN leader for a replacement.');
+  const v=(await client.query(`SELECT v.* FROM vip_registrations v JOIN people p ON p.id=v.person_id AND p.is_demo=false WHERE v."${col}"=$1`,[hashToken(code)])).rows[0];if(!v)throw httpError(404,legacy?'The old portal could not be found in the imported records. Contact the LIFEGEN team.':'Recovery code not recognized. Check the code or ask a LIFEGEN leader for a replacement.');
   return {vip:vipShape(v),session:await startVipSession(client,v.id)};
  });
  setVipCookie(req,res,result.session.token);res.json({vip:result.vip});
@@ -285,7 +292,7 @@ publicRouter.post('/checkins',async(req,res)=>{
 });
 publicRouter.get('/posts',async(req,res)=>{
  const reactor=req.cookies?.lg_reactor?hashToken(req.cookies.lg_reactor):'';
- const {rows}=await query('SELECT p.id,p.type,CASE WHEN p.is_anonymous THEN NULL ELSE p.author END AS author,p.content,p.is_anonymous,p.created_at,(SELECT count(*)::int FROM prayer_reactions r WHERE r.post_id=p.id) AS prayer_count,EXISTS(SELECT 1 FROM prayer_reactions r WHERE r.post_id=p.id AND r.visitor_hash=$1) AS prayed FROM community_posts p WHERE NOT p.is_hidden ORDER BY p.created_at DESC LIMIT 200',[reactor]);
+ const {rows}=await query('SELECT p.id,p.type,CASE WHEN p.is_anonymous THEN NULL ELSE p.author END AS author,p.content,p.is_anonymous,p.created_at,(SELECT count(*)::int FROM prayer_reactions r WHERE r.post_id=p.id) AS prayer_count,EXISTS(SELECT 1 FROM prayer_reactions r WHERE r.post_id=p.id AND r.visitor_hash=$1) AS prayed FROM community_posts p WHERE NOT p.is_hidden AND p.is_demo=false ORDER BY p.created_at DESC LIMIT 200',[reactor]);
  res.json(rows);
 });
 publicRouter.post('/posts',async(req,res)=>{
@@ -300,7 +307,7 @@ publicRouter.post('/posts/:id/pray',async(req,res)=>{
  const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1)throw httpError(400,'Invalid post.');
  let reactor=req.cookies?.lg_reactor;if(!reactor){reactor=randomToken();res.cookie('lg_reactor',reactor,{...cookieOptions(req),maxAge:90*86400000});}
  const count=await transaction(async client=>{
-  if(!(await client.query('SELECT id FROM community_posts WHERE id=$1 AND NOT is_hidden',[id])).rows.length)throw httpError(404,'Post not found.');
+  if(!(await client.query('SELECT id FROM community_posts WHERE id=$1 AND NOT is_hidden AND is_demo=false',[id])).rows.length)throw httpError(404,'Post not found.');
   await client.query('INSERT INTO prayer_reactions(post_id,visitor_hash) VALUES($1,$2) ON CONFLICT DO NOTHING',[id,hashToken(reactor)]);
   return (await client.query('SELECT count(*)::int AS total FROM prayer_reactions WHERE post_id=$1',[id])).rows[0].total;
  });res.json({prayer_count:count,prayed:true});

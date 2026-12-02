@@ -70,7 +70,8 @@ export function validateGroupInput(body = {}, existing = null) {
     venue: stringField(src.venue, 'Venue', { max: 200 }),
     notes: stringField(src.notes, 'Notes', { max: 2000 }),
     is_active: asBool(src.is_active, existing?.is_active ?? true),
-    is_demo: asBool(src.is_demo, existing?.is_demo ?? false),
+    // Demo ownership is server-managed by the demo seeder, never by a CRUD request.
+    is_demo: asBool(existing?.is_demo, false),
   };
   if (!['boys', 'girls'].includes(data.gender)) throw httpError(400, 'Choose whether this Cell is for boys or for girls.');
   if (data.schedule_day && !DAYS.has(data.schedule_day)) throw httpError(400, 'Choose a valid meeting day.');
@@ -89,7 +90,8 @@ export function validateNetworkInput(body = {}, existing = null, id = null) {
     leader_name: stringField(src.leader_name, 'Leader name', { max: 200 }),
     notes: stringField(src.notes, 'Notes', { max: 2000 }),
     is_active: asBool(src.is_active, existing?.is_active ?? true),
-    is_demo: asBool(src.is_demo, existing?.is_demo ?? false),
+    // Demo ownership is server-managed by the demo seeder, never by a CRUD request.
+    is_demo: asBool(existing?.is_demo, false),
   };
   if (!['boys', 'girls'].includes(data.gender)) throw httpError(400, 'Choose whether this Network is for boys or for girls.');
   // Two levels only: a pastor (Bishop / Pastora) at the top, and their Network

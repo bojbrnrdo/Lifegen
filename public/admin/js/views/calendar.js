@@ -64,7 +64,7 @@ export async function renderCalendar({ main }) {
       const out = d.getMonth() !== m;
       const events = map.get(key) || [];
       const chips = events.slice(0, 2).map((e) =>
-        html`<span class="acal__chip ${CAT_CLASS[e.category]}${e.is_published === false ? ' is-draft' : ''}"><b>${e.all_day ? '' : fmtClock(e.start_time)}</b>${e.title}</span>`);
+        html`<span class="acal__chip ${CAT_CLASS[e.category]}${e.is_published === false ? ' is-draft' : ''}${e.is_demo ? ' is-demo' : ''}" title="${e.is_demo ? 'Demo event — hidden publicly' : e.title}"><b>${e.all_day ? '' : fmtClock(e.start_time)}</b>${e.is_demo ? 'Demo · ' : ''}${e.title}</span>`);
       const more = events.length > 2 ? html`<span class="acal__more">+${events.length - 2} more</span>` : '';
       cells += html`<button type="button" class="acal__cell${out ? ' is-out' : ''}${key === todayKey ? ' is-today' : ''}${events.length ? ' has-events' : ''}" data-date="${key}" aria-label="${fmtLong(key)}${events.length ? `, ${events.length} event${events.length > 1 ? 's' : ''}` : ''}">
         <span class="acal__daynum">${d.getDate()}</span>
@@ -72,11 +72,11 @@ export async function renderCalendar({ main }) {
       </button>`;
     }
     const monthEvents = [...map.entries()].filter(([k]) => k.startsWith(`${y}-${pad(m + 1)}`)).flatMap(([, v]) => v);
-    const upcoming = data.events.map(norm).filter((e) => e.date >= (data.today || iso(now)) && e.is_published !== false).slice(0, 6); // same count as the public Announcements box
+    const upcoming = data.events.map(norm).filter((e) => e.date >= (data.today || iso(now)) && e.is_published !== false && !e.is_demo).slice(0, 6); // demo events never appear in the public Announcements box
 
     main.innerHTML = html`
       <div class="page-header">
-        <div><h1>Calendar</h1><p class="sub">Church events shown on the public website. Published events appear to everyone; drafts stay staff-only.</p></div>
+        <div><h1>Calendar</h1><p class="sub">Real published events appear on the public website. Drafts and clearly marked demo events stay staff-only.</p></div>
         <div class="page-actions">
           ${manage ? html`<button class="btn btn--primary btn--sm" id="acalNew">${icon('plus', 15)} New event</button>` : ''}
         </div>
@@ -103,7 +103,7 @@ export async function renderCalendar({ main }) {
               <td class="nowrap">${new Date(e.date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</td>
               <td class="acal__ev"><strong>${e.title}</strong><div class="small muted">${CATS[e.category] || 'Event'}${e.location ? ` · ${e.location}` : ''}</div></td>
               <td class="nowrap">${fmtRange(e)}</td>
-              <td>${raw(e.recurring ? '<span class="badge badge--demo">Weekly</span>' : e.is_published === false ? '<span class="badge badge--muted">Draft</span>' : '<span class="badge badge--present">Published</span>')}</td>
+              <td class="nowrap">${raw(e.recurring ? '<span class="badge badge--demo">Weekly</span>' : e.is_published === false ? '<span class="badge badge--muted">Draft</span>' : '<span class="badge badge--present">Published</span>')}${e.is_demo ? html` <span class="badge badge--demo badge--nodot">Demo data</span>` : ''}</td>
               ${manage && e.recurring ? raw('<td></td>') : ''}${manage && !e.recurring ? html`<td class="nowrap row-actions"><button class="icon-btn" data-edit="${e.id}" aria-label="Edit ${e.title}">${icon('edit', 15)}</button><button class="icon-btn" data-del="${e.id}" aria-label="Delete ${e.title}">${icon('trash', 15)}</button></td>` : ''}
             </tr>`)}</tbody>
           </table></div>` : html`<p class="muted" style="padding:14px 4px">No stored events this month — the weekly Sunday service still appears.</p>`}
@@ -143,7 +143,7 @@ export async function renderCalendar({ main }) {
         <div class="acal__evrow ${CAT_CLASS[e.category]}${e.is_published === false ? ' is-draft' : ''}">
           <div class="acal__evrow-main">
             <strong>${esc(e.title)}</strong>
-            <small>${fmtRange(e)} · ${esc(CATS[e.category] || 'Event')}${e.location ? ` · ${esc(e.location)}` : ''}${e.is_published === false ? ' · <b class="acal__draft-tag">Draft</b>' : ''}</small>
+            <small>${fmtRange(e)} · ${esc(CATS[e.category] || 'Event')}${e.location ? ` · ${esc(e.location)}` : ''}${e.is_published === false ? ' · <b class="acal__draft-tag">Draft</b>' : ''}${e.is_demo ? ' · <b class="acal__draft-tag">Demo data · hidden publicly</b>' : ''}</small>
           </div>
           ${manage && !e.recurring ? `<span class="nowrap"><button class="icon-btn" data-ev-edit="${e.id}" aria-label="Edit">${icon('edit', 15).value}</button><button class="icon-btn" data-ev-del="${e.id}" aria-label="Delete">${icon('trash', 15).value}</button></span>` : ''}
         </div>`).join('')
@@ -167,7 +167,7 @@ export async function renderCalendar({ main }) {
     const e = existing || { title: '', category: 'special', date: presetDate || iso(now), start_time: '18:00', end_time: '20:00', all_day: false, location: '', description: '', is_published: true };
     const modal = openModal({
       title: existing ? 'Edit event' : 'New calendar event',
-      subtitle: existing ? 'Saved changes appear on the public calendar immediately.' : 'Published events appear on the public website calendar right away.',
+      subtitle: existing?.is_demo ? 'Fictional demo event — edits remain hidden from the public calendar.' : existing ? 'Saved changes appear on the public calendar immediately.' : 'Published events appear on the public website calendar right away.',
       wide: true,
       body: html`<form id="acalForm" class="form-grid">
         <div class="field" style="grid-column:1/-1"><label for="acfTitle">Event title *</label><input id="acfTitle" name="title" maxlength="200" required value="${e.title}" placeholder="e.g. Youth Night — Worship &amp; Word" /></div>
@@ -178,7 +178,7 @@ export async function renderCalendar({ main }) {
         <div class="field" style="grid-column:1/-1"><label for="acfLoc">Location</label><input id="acfLoc" name="location" maxlength="200" value="${e.location || ''}" placeholder="e.g. Main sanctuary · Lifegiver Church of Faith — Central" /></div>
         <div class="field" style="grid-column:1/-1"><label for="acfDesc">Description</label><textarea id="acfDesc" name="description" rows="3" maxlength="2000" placeholder="What is this gathering about? Shown when a visitor taps the event.">${e.description || ''}</textarea></div>
         <label class="acal__check"><input id="acfAllDay" name="all_day" type="checkbox"${raw(e.all_day ? ' checked' : '')}/> All-day event (hides the times)</label>
-        <label class="acal__check"><input id="acfPub" name="is_published" type="checkbox"${raw(e.is_published !== false ? ' checked' : '')}/> Published — visible on the public website</label>
+        <label class="acal__check"><input id="acfPub" name="is_published" type="checkbox"${raw(e.is_published !== false ? ' checked' : '')}/> Published — eligible for public display (demo events stay hidden)</label>
       </form>`,
       footer: `<button class="btn" data-cancel>Cancel</button><button class="btn btn--primary" data-save>${existing ? 'Save changes' : 'Create event'}</button>`,
     });
