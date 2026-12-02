@@ -1,12 +1,27 @@
 import { api } from '../api.js';
-import { state, can } from '../app.js';
+import { state, can, setDemoLoaded } from '../app.js';
 import { html, icon, toast, confirmDialog, withLoading, formData, fmtNum, openModal, closeModal, ROLE_LABELS } from '../ui.js';
+
+function demoDataMarkup(status){
+ if(!status)return html`<p class="small muted">Demo-data controls could not load. Confirm the database migrations are applied, then try again.</p>`;
+ const c=status.counts||{};
+ const stateLabel=status.complete?'Full demo church loaded':status.loaded?'Partial demo data loaded':'No demo data loaded';
+ const stateClass=status.complete?'badge--present':status.loaded?'badge--demo':'badge--muted';
+ return html`<div class="row row--between" style="gap:10px;flex-wrap:wrap"><span class="badge badge--nodot ${stateClass}">${stateLabel}</span>${status.loaded?html`<span class="small muted">${fmtNum(c.people)} demo people</span>`:''}</div>
+  <p class="small mt-2">${status.complete?'The fictional sample is tagged as demo data and excluded from public-facing pages.':status.loaded?'Some demo-marked records exist. Rebuilding replaces only demo records; if real records are linked to a demo Person, Cell or Network, the server will stop safely.':'Load a fictional full-church sample: about 260 people, two pastor-led Networks, six Networks, 36 Cells, 44 Lifegroups, six weeks of reports, VIP activity, Youth Welfare examples, calendar events and community posts.'}</p>
+  ${status.loaded?html`<dl class="dl"><div><dt>People / VIP registrations</dt><dd>${fmtNum(c.people)} / ${fmtNum(c.vip_registrations)}</dd></div><div><dt>Networks / Cells</dt><dd>${fmtNum(c.networks)} / ${fmtNum(c.cells)}</dd></div><div><dt>Lifegroups / meetings</dt><dd>${fmtNum(c.lifegroups)} / ${fmtNum(c.lifegroup_meetings)}</dd></div><div><dt>VIP check-ins / gifts</dt><dd>${fmtNum(c.vip_checkins)} / ${fmtNum(c.vip_gift_handouts)}</dd></div><div><dt>Calendar / community</dt><dd>${fmtNum(c.calendar_events)} / ${fmtNum(c.community_posts)}</dd></div><div><dt>Youth Welfare records</dt><dd>${fmtNum(c.youth_welfare_records)}</dd></div></dl>`:''}
+  <div class="row mt-2" style="gap:8px;flex-wrap:wrap">${!status.complete?html`<button type="button" class="btn btn--primary" id="demoLoadBtn">${icon(status.loaded?'refresh':'plus')} ${status.loaded?'Rebuild demo church':'Load demo church'}</button>`:''}${status.loaded?html`<button type="button" class="btn btn--danger" id="demoRemoveBtn">${icon('trash')} Remove demo data</button>`:''}</div>
+  <p class="small muted mt-2">Demo records can coexist with real records. Demo people, registrations, meetings, calendar events, prize and community posts stay separately marked and are filtered from public data.</p>`;
+}
+
 export async function renderSettings({main}){
- const admin=can('settings:manage');let sys=null;try{if(admin)sys=await api.system();}catch(err){toast('Database details could not load. Other settings remain available.','error');}
+ const admin=can('settings:manage');let sys=null,demoStatus=null;try{if(admin)sys=await api.system();}catch(err){toast('Database details could not load. Other settings remain available.','error');}
+ if(admin){try{demoStatus=await api.demoStatus();setDemoLoaded(demoStatus.loaded);}catch(err){toast('Demo-data status could not load.','error');}}
  main.innerHTML=html`<div class="page-header"><div><h1>Settings</h1><p class="sub">Church details, staff accounts and backups.</p></div></div>
  <div class="alert alert--info mb-2">${icon('info')}<span><b>${state.preview?'Local PostgreSQL demonstration':'Supabase PostgreSQL (server-side)'}.</b> The public website, Admin portal, VIP registrations and Lifegroup Tracker use the same database. Member records are no longer stored only in this browser. Database passwords never appear in the website code.</span></div>
  <div class="grid grid--2"><div class="stack">
- ${admin?html`<div class="card"><div class="card__header"><h2>Church & service</h2></div><form id="churchForm" class="card__body"><div class="form-grid">${[['church_name','Church name'],['service_name','Service name'],['church_address','Church address'],['church_contact','Church contact'],['privacy_contact','Privacy contact']].map(([k,label])=>html`<div class="field"><label for="${k}">${label}</label><input id="${k}" name="${k}" value="${state.settings[k]||''}" ${k==='church_name'||k==='service_name'?'required':''}/></div>`)}</div><button class="btn btn--primary mt-2" type="submit">Save details</button></form></div>
+ ${admin?html`<div class="card"><div class="card__header"><h2>Fictional demo church</h2></div><div class="card__body" id="demoDataPanel"></div></div>
+ <div class="card"><div class="card__header"><h2>Church & service</h2></div><form id="churchForm" class="card__body"><div class="form-grid">${[['church_name','Church name'],['service_name','Service name'],['church_address','Church address'],['church_contact','Church contact'],['privacy_contact','Privacy contact']].map(([k,label])=>html`<div class="field"><label for="${k}">${label}</label><input id="${k}" name="${k}" value="${state.settings[k]||''}" ${k==='church_name'||k==='service_name'?'required':''}/></div>`)}</div><button class="btn btn--primary mt-2" type="submit">Save details</button></form></div>
  <div class="card"><div class="card__header"><h2>Monthly attendance prize</h2></div><form class="card__body" id="prizeForm"><p class="small muted mb-2">Uses distinct verified attendance in the current Asia/Manila month.</p><div class="field"><label for="prizeDescription">Prize description</label><input id="prizeDescription" name="prize" maxlength="1000" required/></div><p id="prizeMonth" class="small muted mt-1"></p><button class="btn btn--primary mt-2" type="submit">Save prize</button></form></div>`:''}
  <div class="card"><div class="card__header"><h2>Your account</h2></div><div class="card__body"><p class="small muted mb-2">Signed in as <b>${state.user.username}</b>. Password changes sign out other sessions.</p><form class="stack" id="passwordForm"><div class="field"><label for="currentPassword">Current password</label><input id="currentPassword" name="current" type="password" autocomplete="current-password" required/></div><div class="field"><label for="newPassword">New password</label><input id="newPassword" name="next" type="password" minlength="12" autocomplete="new-password" required/><span class="help">At least 12 characters.</span></div><div class="field"><label for="confirmPassword">Confirm new password</label><input id="confirmPassword" name="confirm" type="password" autocomplete="new-password" required/></div><button class="btn btn--primary" type="submit">Change password</button></form></div></div>
  ${admin?html`<div class="card"><div class="card__header"><h2>Staff accounts</h2><button class="btn btn--sm" id="addUser">${icon('plus')} Add account</button></div><div class="card__body" id="usersList">Loading…</div></div>`:''}
@@ -14,11 +29,43 @@ export async function renderSettings({main}){
  ${admin?html`<div class="card"><div class="card__header"><h2>Backup & connection</h2></div><div class="card__body"><dl class="dl"><div><dt>Database</dt><dd>${sys?.db_file||'Unavailable'}</dd></div><div><dt>People</dt><dd>${sys?.counts?fmtNum(sys.counts.people):'—'}</dd></div><div><dt>VIP registrations</dt><dd>${sys?.counts?fmtNum(sys.counts.vip_registrations):'—'}</dd></div><div><dt>VIP check-ins</dt><dd>${sys?.counts?fmtNum(sys.counts.vip_attendances):'—'}</dd></div></dl><button class="btn btn--primary mt-2" id="backupBtn">${icon('download')} Download database backup</button><p class="small muted mt-2">Backups contain private records. Keep them encrypted and access-restricted. Passwords and active sign-in sessions are not exported.</p><a class="btn mt-2" href="#/qr-poster">Registration QR poster</a></div></div>
  <div class="card"><div class="card__header"><h2>Community board</h2></div><div class="card__body"><p class="small muted mb-2">Prayer requests, testimonies and praise on the public wall — edit messages, hide posts, or delete them permanently.</p><a class="btn btn--primary" href="#/community">${icon('inbox')} Open community board</a></div></div>`:html`<div class="card"><div class="card__header"><h2>Your access</h2></div><div class="card__body"><p>You are using a <b>${state.user.role_id}</b> account. Backups and account management are restricted to administrators.</p><a href="#/privacy" class="btn mt-2">Privacy notice</a></div></div>`}
  </div></div>`;
+ paintDemoPanel(demoStatus);
+ function paintDemoPanel(status){
+  const panel=main.querySelector('#demoDataPanel');if(!panel)return;
+  panel.innerHTML=demoDataMarkup(status);
+  panel.querySelector('#demoLoadBtn')?.addEventListener('click',event=>loadDemo(event.currentTarget));
+  panel.querySelector('#demoRemoveBtn')?.addEventListener('click',event=>removeDemo(event.currentTarget));
+ }
+ async function refreshDemoStatus(){
+  try{demoStatus=await api.demoStatus();setDemoLoaded(demoStatus.loaded);paintDemoPanel(demoStatus);return demoStatus;}
+  catch{return null;}
+ }
+ async function loadDemo(button){
+  const replacing=Boolean(demoStatus?.loaded);
+  const okay=await confirmDialog({title:replacing?'Rebuild the demo church?':'Load a fictional demo church?',message:replacing?'This replaces existing demo-marked rows only. Real church records are not overwritten. Rebuild is blocked if a real record now links to demo people, Cells or Networks.':'This adds fictional demo-marked records alongside existing data. Real church records are not overwritten, and demo rows are excluded from public-facing data.',confirmText:replacing?'Rebuild demo data':'Load demo data'});
+  if(!okay)return;
+  await withLoading(button,async()=>{
+   try{const result=await api.demoLoad();demoStatus=result;setDemoLoaded(result.loaded);paintDemoPanel(result);await refreshPrize();toast(result.message||'Demo church data is ready.','success');}
+   catch(err){toast(err.message,'error');await refreshDemoStatus();}
+  });
+ }
+ async function removeDemo(button){
+  const okay=await confirmDialog({title:'Remove the demo church?',message:'This permanently removes rows marked as demo data. Real records are left unchanged. Removal stops safely if real records have been linked to a demo Person, Cell or Network.',confirmText:'Remove demo data',danger:true,confirmWord:'REMOVE'});
+  if(!okay)return;
+  await withLoading(button,async()=>{
+   try{const result=await api.demoRemove();demoStatus=result;setDemoLoaded(result.loaded);paintDemoPanel(result);await refreshPrize();toast(result.message||'Demo data removed.','success');}
+   catch(err){toast(err.message,'error');await refreshDemoStatus();}
+  });
+ }
  main.querySelector('#passwordForm').onsubmit=e=>{e.preventDefault();withLoading(e.submitter,async()=>{const b=formData(e.target);if(b.next!==b.confirm)return toast('Passwords do not match.','error');try{await api.changePassword(b.current,b.next);e.target.reset();toast('Password changed.');}catch(err){toast(err.message,'error');}});};
  if(!admin)return;
  main.querySelector('#churchForm').onsubmit=e=>{e.preventDefault();withLoading(e.submitter,async()=>{try{state.settings={...state.settings,...await api.saveSettings(formData(e.target))};toast('Church details saved.');}catch(err){toast(err.message,'error');}});};
- try{const prize=await api.getPrize();main.querySelector('#prizeDescription').value=prize?.value||'';main.querySelector('#prizeMonth').textContent='Current month: '+(prize?.month||'Unavailable');}catch(err){main.querySelector('#prizeMonth').textContent='Prize details could not load. Please try again.';toast('Could not load monthly prize.','error');}
- main.querySelector('#prizeForm').onsubmit=e=>{e.preventDefault();withLoading(e.submitter,async()=>{try{await api.setPrize(formData(e.target).prize);toast('Prize saved for this month.');}catch(err){toast(err.message,'error');}});};
+ await refreshPrize(true);
+ async function refreshPrize(notify=false){
+  try{const prize=await api.getPrize(),input=main.querySelector('#prizeDescription'),label=main.querySelector('#prizeMonth');if(!input||!label)return;input.value=prize?.value||'';label.textContent=`Current month: ${prize?.month||'Unavailable'}${prize?.is_demo?' · demo prize (hidden publicly)':' · real prize'}`;}
+  catch(err){const label=main.querySelector('#prizeMonth');if(label)label.textContent='Prize details could not load. Please try again.';if(notify)toast('Could not load monthly prize.','error');}
+ }
+ main.querySelector('#prizeForm').onsubmit=e=>{e.preventDefault();withLoading(e.submitter,async()=>{try{const result=await api.setPrize(formData(e.target).prize);toast(result.is_demo?'Demo prize saved for this month.':'Prize saved for this month.','success');await refreshPrize();}catch(err){toast(err.message,'error');}});};
  main.querySelector('#backupBtn').onclick=e=>withLoading(e.currentTarget,async()=>{try{await api.backup();toast('Backup downloaded. Keep it private.');}catch(err){toast(err.message,'error');}});
  async function loadUsers(){let users;try{users=await api.users();}catch(err){main.querySelector('#usersList').textContent='Staff accounts could not load. Return to Settings to retry.';toast('Could not load staff accounts.','error');return;}main.querySelector('#usersList').innerHTML=html`<div class="stack">${users.map(u=>html`<div class="row row--between"><div><b>${u.display_name}</b><div class="small muted">${u.username} · ${ROLE_LABELS[u.role_id]||u.role_id}${u.is_active?'':' · Disabled'}</div></div><button class="btn btn--sm" data-user="${u.id}">Edit</button></div>`)}</div>`;main.querySelectorAll('[data-user]').forEach(b=>b.onclick=()=>editUser(users.find(u=>u.id===Number(b.dataset.user)),loadUsers));}
  main.querySelector('#addUser').onclick=()=>editUser(null,loadUsers);await loadUsers();

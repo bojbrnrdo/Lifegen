@@ -24,6 +24,7 @@ export function publicShape(e) {
     category: e.category, date: e.event_date || e.date, start_time: e.all_day ? null : (e.start_time || null),
     end_time: e.all_day ? null : (e.end_time || null), all_day: Boolean(e.all_day),
     recurring, published: e.is_published === undefined ? true : Boolean(e.is_published),
+    is_demo: Boolean(e.is_demo),
     label: recurring ? 'Every Sunday' : (CATEGORY_LABELS[e.category] || 'Event'),
   };
 }
@@ -75,12 +76,13 @@ const MAX_RANGE_DAYS = 400;
 const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 
 // Published (or all, for admins) stored events for an ISO date range [from,to).
-export async function storedEvents(from, to, { includeDrafts = false } = {}) {
+export async function storedEvents(from, to, { includeDrafts = false, includeDemo = false } = {}) {
   const { rows } = await query(
     `SELECT id,title,description,location,category,event_date::text AS event_date,
             to_char(start_time,'HH24:MI') AS start_time,to_char(end_time,'HH24:MI') AS end_time,
-            all_day,is_published FROM calendar_events
+            all_day,is_published,is_demo FROM calendar_events
        WHERE event_date>=$1::date AND event_date<$2::date ${includeDrafts ? '' : 'AND is_published=true'}
+         ${includeDemo ? '' : 'AND is_demo=false'}
        ORDER BY event_date,start_time NULLS FIRST,title`,
     [from, to],
   );
@@ -170,4 +172,8 @@ export async function updateEvent(client, id, fields) {
   );
   return rows[0] || null;
 }
-export const getEvent = async (id) => (await query('SELECT * FROM calendar_events WHERE id=$1', [id])).rows[0] || null;
+// Public ICS lookups never resolve a demo-only event by its record ID.
+export const getEvent = async (id, { includeDemo = false } = {}) => (await query(
+  `SELECT * FROM calendar_events WHERE id=$1 ${includeDemo ? '' : 'AND is_demo=false'}`,
+  [id],
+)).rows[0] || null;

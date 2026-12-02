@@ -224,7 +224,7 @@ if (!evCount) {
 }
 
 // ---- monthly prize ----------------------------------------------------------
-await db.query("INSERT INTO monthly_prizes(month,description) VALUES($1,$2) ON CONFLICT(month) DO NOTHING",
+await db.query("INSERT INTO monthly_prizes(month,description,is_demo) VALUES($1,$2,true) ON CONFLICT(month,is_demo) DO NOTHING",
   [new Date().toISOString().slice(0, 7), 'Gift basket + lunch date with the pastors']);
 
 // ---- QA rows: Test VIP (person id=25, registration 901, checkins 801-802) ---

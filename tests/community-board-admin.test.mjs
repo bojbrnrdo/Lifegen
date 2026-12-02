@@ -42,7 +42,7 @@ test('deletePost removes the post for good and leaves an audit trail', () => {
 });
 
 test('postsAdmin feeds the moderation table with prayer reaction counts', () => {
-  assert.match(server, /SELECT id,type,author,content,is_anonymous,is_hidden,created_at,\(SELECT count\(\*\)::int FROM prayer_reactions r WHERE r\.post_id=community_posts\.id\) AS prayer_count FROM community_posts/);
+  assert.match(server, /SELECT id,type,author,content,is_anonymous,is_hidden,is_demo,created_at,\(SELECT count\(\*\)::int FROM prayer_reactions r WHERE r\.post_id=community_posts\.id\) AS prayer_count FROM community_posts/);
 });
 
 test('the Community board view edits, hides and deletes posts', () => {
