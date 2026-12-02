@@ -12,3 +12,5 @@ playwright-report/
 .env.*
 google_drive/
 .venv/
+
+.cache/

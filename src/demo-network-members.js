@@ -1,6 +1,7 @@
 import { transaction, logAction } from './db.js';
 import { httpError } from './domain.js';
 import { demoNameAllocator } from './demo-member-names.js';
+import { ensureDemoHierarchy, DEMO_HIERARCHY } from './demo-hierarchy.js';
 
 // This tool is deliberately restricted to a disposable, loopback database.
 export function demoNetworkMembersEnabled(env = process.env) {
@@ -12,6 +13,7 @@ export function demoNetworkMembersEnabled(env = process.env) {
 export async function fillDemoNetworkMembers(actor) {
   if (!demoNetworkMembersEnabled()) throw httpError(403, 'Demo members are only available in an isolated local preview.');
   return transaction(async client => {
+    const hierarchy = await ensureDemoHierarchy(client, actor);
     // Network leader groups represent leadership rather than ordinary member Cells.
     const { rows: groups } = await client.query(`SELECT g.id, g.gender, g.network_id,
       GREATEST(0, LEAST(6, COALESCE(g.capacity, 12), 12) - COUNT(m.id)::int) AS needed
@@ -21,7 +23,7 @@ export async function fillDemoNetworkMembers(actor) {
         WHERE leader_network.is_active AND leader_network.leader_person_id=g.leader_person_id)
       GROUP BY g.id ORDER BY g.id`);
     const total = groups.reduce((sum, group) => sum + Number(group.needed), 0);
-    if (!total) return { created: 0, cells: 0, networks: 0 };
+    if (!total) return { created: 0, cells: groups.length, networks: new Set(groups.map(group => String(group.network_id))).size, structure_created: hierarchy.changed, hierarchy: DEMO_HIERARCHY, reason: groups.length ? 'already_full' : 'no_eligible_cells' };
     const peopleCounter = (await client.query("UPDATE id_counters SET last_id=last_id+$1 WHERE entity='people' RETURNING last_id", [total])).rows[0];
     const membershipCounter = (await client.query("UPDATE id_counters SET last_id=last_id+$1 WHERE entity='lifegroup_memberships' RETURNING last_id", [total])).rows[0];
     if (!peopleCounter || !membershipCounter) throw new Error('Missing demo ID counters.');
@@ -42,6 +44,6 @@ export async function fillDemoNetworkMembers(actor) {
       FROM jsonb_to_recordset($1::jsonb) AS x(id bigint,membership_id bigint,group_id bigint)`, [data, actor.id]);
     await logAction(client, actor, 'lifegroups', null, 'fill_demo_network_members', { created: total });
     const changedGroups = groups.filter(group => Number(group.needed) > 0);
-    return { created: total, cells: changedGroups.length, networks: new Set(changedGroups.map(group => String(group.network_id))).size };
+    return { created: total, structure_created: hierarchy.changed, hierarchy: DEMO_HIERARCHY, cells: changedGroups.length, networks: new Set(changedGroups.map(group => String(group.network_id))).size };
   });
 }

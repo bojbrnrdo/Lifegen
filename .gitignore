@@ -14,3 +14,7 @@ google_drive/
 .venv/
 # Local layout previews generated for inspection, not shipped.
 preview/lifegroups-mock-*.html
+
+# Disposable embedded preview database and tooling cache.
+.cache/
+preview-db/data/

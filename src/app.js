@@ -418,7 +418,6 @@ app.post('/api/tracker/:method',async(req,res)=>{
  const leaderPolicy=await authorizeLinkedLeaderTrackerMethod({query},req.actor,name,args);
  if(name==='people' && leaderPolicy?.allowedCellIds)req.leaderCellIds=leaderPolicy.allowedCellIds;
  if(['demoLoad','demoRemove'].includes(name)&&production)throw httpError(403,'Demo-data tools are disabled in production.');
- if(name==='demoLoad'&&(await query('SELECT id FROM people WHERE NOT is_demo LIMIT 1')).rows.length)throw httpError(409,'Do not mix demo data with real records.');
  const groupResult=await handleLifegroupMethod(name,args,req.actor);
  const custom=groupResult===undefined?await customMethod(req,name,args):groupResult;
  let result=custom===undefined?await runDomain(name,args,req.actor,write):custom;

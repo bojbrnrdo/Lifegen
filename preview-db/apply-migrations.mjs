@@ -15,6 +15,12 @@ const files = fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).s
 const db = new PGlite(DATA);
 await db.waitReady;
 for (const f of files) {
+  const version = f.replace(/\.sql$/, '');
+  const [{ rows: [ledger] }] = await db.exec("SELECT to_regclass('public.schema_migrations') IS NOT NULL AS present");
+  if (ledger.present && (await db.query('SELECT 1 FROM schema_migrations WHERE version=$1', [version])).rows.length) {
+    console.log('already applied', f);
+    continue;
+  }
   const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, f), 'utf8');
   await db.exec(sql);
   console.log('applied', f);

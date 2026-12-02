@@ -179,53 +179,6 @@ function listPeople(params = {}) {
 const LG_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const LG_TIMES = ['morning', 'afternoon', 'evening'];
 const timeBucket = (t) => { if (!t) return null; const h = Number(String(t).slice(0, 2)); return h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening'; };
-function lastSundays(n) {
-  const out = []; const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - d.getDay());
-  for (let i = 0; i < n; i++) { const c = new Date(d); c.setDate(d.getDate() - i * 7); out.push(toISO(c)); }
-  return out.reverse();
-}
-function demoStatus() { const d = load(); const people = d.people.filter((p) => p.is_demo).length; return { loaded: people > 0, people, services: 0 }; }
-function demoLoad() {
-  if (demoStatus().loaded) return { ...demoStatus(), message: 'Demo data is already loaded.' };
-  const d = load(); const sundays = lastSundays(10);
-  const statuses = ['regular', 'regular', 'member', 'member', 'new_believer', 'volunteer', 'first_timer'];
-  let seed = 42; const rand = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
-  const created = [];
-  for (let i = 1; i <= 24; i++) {
-    const joinIdx = Math.min(sundays.length - 1, Math.floor(rand() * rand() * sundays.length));
-    const p = { id: nextId('people'), first_name: 'Demo', last_name: `Person ${pad(i)}`, middle_name: null, photo: null, birthdate: null, sex: i % 2 ? 'male' : 'female',
-      contact_number: `0900 000 ${pad(i).padStart(4, '0')}`, email: null, address: null, school: i % 3 === 0 ? 'Demo University' : null, course_year: i % 3 === 0 ? `Year ${(i % 4) + 1}` : null, occupation: null,
-      status: joinIdx >= sundays.length - 1 ? 'first_timer' : statuses[i % statuses.length], date_registered: sundays[joinIdx], date_first_attended: null,
-      notes: 'DEMO DATA — not a real person', is_demo: 1, created_at: nowSql(), updated_at: nowSql() };
-    p.person_code = nextPersonCode(p.date_registered);
-    d.people.push(p); created.push({ p, joinIdx });
-  }
-  // Attendance is only tracked for VIPs, so demo attendance is demo check-ins:
-  // each demo person gets a VIP registration and one validated check-in per
-  // Sunday they were "present" from their joining Sunday onwards.
-  d.vip_registrations = d.vip_registrations || [];
-  d.vip_checkins = d.vip_checkins || [];
-  for (const { p, joinIdx } of created) {
-    const reg = { id: (d.seq.vip_registrations = (d.seq.vip_registrations || 0) + 1), person_id: p.id, review_status: 'reviewed', created_at: nowSql() };
-    d.vip_registrations.push(reg);
-    for (let idx = joinIdx; idx < sundays.length; idx++) {
-      p.date_first_attended = p.date_first_attended || sundays[joinIdx];
-      d.vip_checkins.push({ id: (d.seq.vip_checkins = (d.seq.vip_checkins || 0) + 1), registration_id: reg.id, date_key: sundays[idx], status: 'valid', validated_at: nowSql(), created_at: nowSql() });
-    }
-  }
-  save();
-  return { ...demoStatus(), message: 'Demo data loaded.' };
-}
-function demoRemove() {
-  const d = load();
-  const demoIds = new Set(d.people.filter((p) => p.is_demo).map((p) => p.id));
-  const demoRegs = new Set((d.vip_registrations || []).filter((r) => demoIds.has(Number(r.person_id))).map((r) => Number(r.id)));
-  d.vip_checkins = (d.vip_checkins || []).filter((c) => !demoRegs.has(Number(c.registration_id)));
-  d.vip_registrations = (d.vip_registrations || []).filter((r) => !demoIds.has(Number(r.person_id)));
-  d.people = d.people.filter((p) => !demoIds.has(p.id));
-  save();
-  return { ...demoStatus(), message: 'Demo data removed.' };
-}
 const async_ = fn => (...a) => Promise.resolve().then(() => fn(...a));
 export const domain = {
   // people
@@ -301,7 +254,7 @@ export const domain = {
   search: async_((q, extra = {}) => { q = clean(q); if (!q || q.length < 2) return { people: [] }; const sex = ['male', 'female'].includes(extra.sex) ? extra.sex : null; return { people: listPeople({ q, status: 'all' }).filter((p) => !p.archived_at && (!sex || p.sex === sex)).sort((a, b) => (a.status === 'inactive') - (b.status === 'inactive') || byName(a, b)).slice(0, 12) }; }),
 
   saveSettings: async_((data) => { const d = load(); for (const k of ['church_name', 'service_name', 'church_address', 'church_contact', 'privacy_contact']) if (data?.[k] !== undefined) { const v = clean(data[k]) || ''; if (!v && (k === 'church_name' || k === 'service_name')) throw httpError(400, `${k.replace('_', ' ')} cannot be empty.`); if (v.length > 300) throw httpError(400, `${k.replace('_', ' ')} is too long (max 300 characters).`); d.settings[k] = v; } save(); return { ...d.settings }; }),
-  demoStatus: async_(demoStatus), demoLoad: async_(demoLoad), demoRemove: async_(demoRemove),
+
   snapshot: async_(() => structuredClone(load())),
 };
 export { httpError, today, nowSql, isValidDate, isSunday, monthRange, fullNameSafe };
