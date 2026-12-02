@@ -1,9 +1,9 @@
 /**
  * LIFEGEN Admin front-end bootstrap: auth gate, layout, router, global search.
  */
-import { api, startLiveUpdates } from './api.js';
+import { api, startLiveUpdates, browserDemoActive } from './api.js';
 import { brandMark } from './brand.js';
-import { esc, html, icon, toast, errorState, ROLE_LABELS, closeModal } from './ui.js';
+import { esc, html, icon, toast, errorState, ROLE_LABELS, closeModal, confirmDialog } from './ui.js';
 import { renderLogin, renderSetup } from './views/auth.js';
 import { renderPrivacy, renderPublicPrivacy } from './views/privacy.js';
 import { renderDashboard } from './views/dashboard.js';
@@ -26,6 +26,7 @@ export const state = {
   standalone: false,
   preview: false,
   hostedPreview: false,
+  browserDemo: browserDemoActive,
   deployHelper: false,
   serverToday: null,
 };
@@ -108,6 +109,11 @@ async function route(options = {}) {
   const match = routes.map((r) => ({ r, m: hashPath.match(r.path) })).find((x) => x.m);
   if (!match) { location.hash = '#/dashboard'; return; }
   const { r, m } = match;
+  // Unsupported screens are unavailable, never transparently routed to live data.
+  if (state.browserDemo && (!['dashboard','people','lifegroups','settings'].includes(r.nav) || hashPath === '/qr-poster')) {
+    main.innerHTML = html`<div class="card"><div class="empty"><h3>Not available in the browser demo</h3><p>This screen stays separate from live operations. Return to the demo dashboard, or exit demo mode to use the real portal.</p><a class="btn mt-2" href="#/dashboard">Demo dashboard</a></div></div>`;
+    return;
+  }
   if (r.perm && !can(r.perm)) {
     main.innerHTML = html`<div class="card"><div class="empty"><div class="empty__icon">${icon('lock', 26)}</div><h3>Restricted</h3><p>Your role (${ROLE_LABELS[state.user.role_id]}) does not have access to this page.</p><a class="btn mt-2" href="#/dashboard">Back to dashboard</a></div></div>`;
     return;
@@ -153,15 +159,16 @@ function navLink(href, key, label, ic, sub = false) {
 function renderShell() {
   const u = state.user;
   const app = document.getElementById('app');
-  app.className = 'app';
+  app.className = state.browserDemo ? 'app browser-demo' : 'app';
   app.innerHTML = `
+    ${state.browserDemo ? '<div class="demo-mode-banner" role="status"><strong>DEMO MODE — fictional data</strong><span id="demoProgress">Only in this browser</span><a href="/admin#/settings">Exit demo</a></div>' : ''}
     <header class="topbar">
       <button class="icon-btn" id="menuToggle" aria-label="Open menu">${icon('menu', 22).value}</button>
       <a class="brand brand--compact" href="#/dashboard"><span class="brand__mark">${brandMark}</span><span class="brand__text"><strong>LIFEGEN</strong><small>Admin portal</small></span></a>
       <span class="header-context">Church administration</span>
       <div class="header-tools">
         <span class="header-date" aria-label="Today's date">${new Intl.DateTimeFormat('en-PH',{weekday:'short',day:'numeric',month:'short',timeZone:'Asia/Manila'}).format(new Date())}</span>
-        <a class="header-icon" href="/" title="Open public website" aria-label="Open public website">${icon('link',19).value}</a>
+        <a class="header-icon" href="/" ${state.browserDemo?'data-demo-live-public':''} title="${state.browserDemo?'Open live public website':'Open public website'}" aria-label="${state.browserDemo?'Open live public website':'Open public website'}">${icon('link',19).value}</a>
         <a class="header-profile" href="#/settings" title="Account settings" aria-label="Account settings">${esc(u.display_name.split(' ').map(x=>x[0]||'').join('').slice(0,2).toUpperCase())}</a>
       </div>
     </header>
@@ -176,13 +183,13 @@ function renderShell() {
         ${can('people:view') ? navLink('#/people', 'people', 'People', 'people') : ''}
         ${can('lifegroups:view') ? navLink('#/lifegroups', 'lifegroups', 'Lifegroups', 'group') : ''}
         ${can('registrations:manage') && !state.standalone ? navLink('#/registrations', 'registrations', 'Registration', 'qr') : ''}
-        ${navLink('#/calendar', 'calendar', 'Calendar', 'calendar')}
-        ${can('settings:manage') ? navLink('#/community', 'community', 'Community board', 'inbox') : ''}
-        ${can('settings:manage') ? navLink('#/designs', 'designs', 'VIP Designs', 'camera') : ''}
+        ${!state.browserDemo ? navLink('#/calendar', 'calendar', 'Calendar', 'calendar') : ''}
+        ${!state.browserDemo && can('settings:manage') ? navLink('#/community', 'community', 'Community board', 'inbox') : ''}
+        ${!state.browserDemo && can('settings:manage') ? navLink('#/designs', 'designs', 'VIP Designs', 'camera') : ''}
         <div class="nav__group nav__group--system">System</div>
         ${navLink('#/settings', 'settings', 'Settings', 'settings')}
-        ${state.deployHelper&&can('settings:manage')?navLink('#/deploy','deploy','Publish website','upload'):''}
-        <a class="nav__foot portal-public-link" href="/">← Public website</a>
+        ${!state.browserDemo&&state.deployHelper&&can('settings:manage')?navLink('#/deploy','deploy','Publish website','upload'):''}
+        <a class="nav__foot portal-public-link" href="/" ${state.browserDemo?'data-demo-live-public':''}>← ${state.browserDemo?'Live public website':'Public website'}</a>
         <a class="nav__foot" href="#/privacy">Privacy &amp; Terms</a>
       </nav>
       <div class="sidebar__user">
@@ -199,14 +206,20 @@ function renderShell() {
     document.getElementById('backdrop').classList.toggle('show');
   };
   document.getElementById('backdrop').onclick = closeSidebar;
+  document.querySelectorAll('[data-demo-live-public]').forEach(link=>link.addEventListener('click',async event=>{
+    event.preventDefault();
+    const ok=await confirmDialog({title:'Open the live public website?',message:'The public website is not part of the demo. Registrations there are real and go to the ministry database. Do not submit fictional people.',confirmText:'Open live website'});
+    if(ok)location.assign('/');
+  }));
   const logoutBtn = document.getElementById('logoutBtn');
   if (logoutBtn) logoutBtn.onclick = async () => {
     await api.logout().catch(() => {});
     state.user = null;
+    if(state.browserDemo){location.replace('/admin');return;}
     location.hash = '#/dashboard';
     boot();
   };
-  refreshPendingBadge();
+  if(!state.browserDemo)refreshPendingBadge();
   const bar=document.createElement('div');bar.className='connection-bar';bar.id='connectionBar';bar.innerHTML=`<span class="connection-dot"></span><span id="connectionText">Connecting live updates…</span>${state.preview?'<span class="preview-tag">Demo · temporary local PostgreSQL, not Supabase</span>':state.hostedPreview?'<span class="preview-tag">Connected preview · Supabase PostgreSQL</span>':''}<a href="#" id="applyLiveUpdate" hidden>New updates — refresh view</a>`;
   document.getElementById('main').before(bar); startLiveUpdates();
 }
@@ -225,14 +238,17 @@ export async function boot() {
   try {
     status = await api.status();
   } catch (err) {
-    app.innerHTML = errorState(err);
+    if (browserDemoActive) {
+      app.className = 'app browser-demo';
+      app.innerHTML = html`<div class="demo-mode-banner" role="status"><strong>DEMO MODE — fictional data</strong><span>Only in this browser</span><a href="/admin">Exit demo</a></div><main class="main" id="main">${errorState(err)}<p class="small mt-2">To sign in again or use live data, exit demo mode.</p></main>`;
+    } else app.innerHTML = errorState(err);
     return;
   }
   state.settings = status.settings || state.settings;
   state.demoLoaded = status.demo_loaded;
   state.authDisabled = Boolean(status.auth_disabled);
   state.standalone = Boolean(status.standalone);
-  state.preview = Boolean(status.preview); state.hostedPreview = Boolean(status.hosted_preview); state.deployHelper = Boolean(status.deploy_helper_enabled); state.serverToday = status.today; app.dataset.demo=state.preview?"true":"false"; app.dataset.recovery=status.setup_available?"true":"false";
+  state.preview = Boolean(status.preview); state.hostedPreview = Boolean(status.hosted_preview); state.browserDemo=Boolean(status.browser_demo); state.deployHelper = Boolean(status.deploy_helper_enabled); state.serverToday = status.today; app.dataset.demo=state.preview||state.browserDemo?"true":"false"; app.dataset.recovery=status.setup_available?"true":"false";
   if (!location.hash) {
     const startHash = state.preview && state.hostedPreview ? '#/lifegroups?tab=needs' : '#/dashboard';
     history.replaceState(null, '', `${location.pathname}${location.search}${startHash}`);
@@ -271,7 +287,7 @@ export async function boot() {
   route();
 }
 // Pending-registration badge: refreshed on every route change (cheap count query, admin only).
-window.addEventListener('hashchange', () => refreshPendingBadge());
+window.addEventListener('hashchange', () => {if(!state.browserDemo)refreshPendingBadge();});
 
 window.addEventListener('hashchange', route);
 // "Skip to content" must not touch the hash router — just move focus into the page
@@ -286,7 +302,7 @@ window.addEventListener('auth:expired', () => {
 boot();
 
 window.addEventListener('api:message',e=>toast(e.detail.message,e.detail.type));
-window.addEventListener('sync:state',e=>{const bar=document.getElementById('connectionBar'),label=document.getElementById('connectionText');if(!bar||!label)return;bar.dataset.state=e.detail.state==='offline'?'offline':'live';label.textContent=e.detail.state==='live'?'Live updates':e.detail.state==='refresh'?'Automatic refresh':'Connection interrupted — reconnecting';});
+window.addEventListener('sync:state',e=>{const bar=document.getElementById('connectionBar'),label=document.getElementById('connectionText');if(!bar||!label)return;bar.dataset.state=e.detail.state==='offline'?'offline':'live';label.textContent=e.detail.state==='local'?'Fictional data in this browser':e.detail.state==='live'?'Live updates':e.detail.state==='refresh'?'Automatic refresh':'Connection interrupted — reconnecting';});
 let liveRefreshTimer;
 window.addEventListener('db:change',()=>{clearTimeout(liveRefreshTimer);liveRefreshTimer=setTimeout(()=>{
  if(!state.user)return;refreshPendingBadge();const path=location.hash.split('?')[0],main=document.getElementById('main');
@@ -295,3 +311,11 @@ window.addEventListener('db:change',()=>{clearTimeout(liveRefreshTimer);liveRefr
  if(editing||['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)){const link=document.getElementById('applyLiveUpdate');if(link){link.hidden=false;link.onclick=e=>{e.preventDefault();if(confirm('Refresh this view? Unsaved edits will be lost.'))route({live:true});};}return;}
  route({live:true});
 },350);});
+
+window.addEventListener('browser-demo:progress',e=>{
+ const {phase,completed,total}=e.detail||{};
+ const label=phase==='setup'?'Preparing local demo database':phase==='hierarchy'?'Building Networks':phase==='members'?'Adding members':phase==='reset'?'Resetting browser demo':'Working';
+ const text=phase==='idle'?'Only in this browser':`${label}${total ? ` (${completed}/${total})` : '…'}`;
+ const banner=document.getElementById('demoProgress');if(banner)banner.textContent=text;
+ const result=document.getElementById('browserDemoResult')||document.getElementById('fillDemoResult');if(result&&phase!=='idle')result.textContent=text;
+});

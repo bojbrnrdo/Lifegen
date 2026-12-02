@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { demoNetworkMembersEnabled } from '../src/demo-network-members.js';
+import { PGlite } from '@electric-sql/pglite';
+import { demoNetworkMembersEnabled, assertDemoOnlyDatabase } from '../src/demo-network-members.js';
 import { demoNameAllocator } from '../src/demo-member-names.js';
 
 const local = { LOCAL_DEMO: 'true', DATABASE_URL: 'postgres://postgres@127.0.0.1:5433/lifegen' };
@@ -17,6 +18,28 @@ test('network demo tools only allow a local non-production database', () => {
     { ...local, DATABASE_URL: 'invalid' },
     { ...local, DATABASE_URL: '' },
   ]) assert.equal(demoNetworkMembersEnabled(env), false);
+});
+
+test('the local server filler accepts only empty or explicitly demo-owned records', async () => {
+  // A nullable column simulates an older or incomplete local schema: unknown
+  // ownership must never be treated as permission to fill a database.
+  const db = new PGlite();
+  try {
+    await db.exec('CREATE TABLE people(id serial, is_demo boolean); CREATE TABLE networks(id serial, is_demo boolean); CREATE TABLE lifegroups(id serial, is_demo boolean);');
+    await assert.doesNotReject(assertDemoOnlyDatabase(db));
+    for (const table of ['people', 'networks', 'lifegroups']) {
+      await db.query(`INSERT INTO ${table}(is_demo) VALUES (true)`);
+      await assert.doesNotReject(assertDemoOnlyDatabase(db));
+      for (const value of [false, null]) {
+        await db.query(`INSERT INTO ${table}(is_demo) VALUES ($1)`, [value]);
+        const before = (await db.query(`SELECT * FROM ${table} ORDER BY id`)).rows;
+        await assert.rejects(assertDemoOnlyDatabase(db), error => error.status === 409 && /non-demo/.test(error.message));
+        assert.deepEqual((await db.query(`SELECT * FROM ${table} ORDER BY id`)).rows, before);
+        await db.query(`DELETE FROM ${table} WHERE is_demo IS NOT TRUE`);
+      }
+    }
+    await assert.doesNotReject(assertDemoOnlyDatabase(db));
+  } finally { await db.close(); }
 });
 
 test('demo members receive distinct realistic first and last names', () => {

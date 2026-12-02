@@ -1,60 +1,85 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "outputDirectory": "public",
+  "installCommand": "npm ci",
   "buildCommand": "npm run build",
   "functions": {
-    "src/app.js": {
+    "api/index.js": {
       "maxDuration": 60,
-      "includeFiles": "public/**"
+      "includeFiles": "public/{admin,lifegen,youth-welfare,vip-announce,checkin}/index.html",
+      "excludeFiles": "{public/brand/videos/**,public/admin/demo-runtime/**,public/admin/_assets-*/**}"
     }
   },
-  "headers": [
+  "routes": [
     {
-      "source": "/(.*)",
-      "headers": [
-        {
-          "key": "X-Content-Type-Options",
-          "value": "nosniff"
-        }
-      ]
+      "src": "/lifeide(?:/.*)?",
+      "status": 307,
+      "headers": { "Location": "/admin" }
     },
     {
-      "source": "/api/(.*)",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "no-store"
-        }
-      ]
-    }
-  ],
-  "framework": "express",
-  "outputDirectory": null,
-  "installCommand": "npm ci",
-  "redirects": [
-    {
-      "source": "/lifeide",
-      "destination": "/admin",
-      "permanent": false
+      "src": "/admin/js/views/(?:devWorkspace|developer)\\.js",
+      "status": 307,
+      "headers": { "Location": "/admin" }
     },
     {
-      "source": "/lifeide/",
-      "destination": "/admin",
-      "permanent": false
+      "src": "/admin/index\\.html",
+      "status": 308,
+      "headers": { "Location": "/admin" }
     },
     {
-      "source": "/lifeide/:path*",
-      "destination": "/admin",
-      "permanent": false
+      "src": "/youth-welfare/index\\.html",
+      "status": 308,
+      "headers": { "Location": "/youth-welfare" }
     },
     {
-      "source": "/admin/js/views/devWorkspace.js",
-      "destination": "/admin",
-      "permanent": false
+      "src": "/checkin/index\\.html",
+      "status": 308,
+      "headers": { "Location": "/checkin" }
     },
     {
-      "source": "/admin/js/views/developer.js",
-      "destination": "/admin",
-      "permanent": false
+      "src": "/(.*)",
+      "headers": { "X-Content-Type-Options": "nosniff" },
+      "continue": true
+    },
+    {
+      "src": "/api(?:/.*)?",
+      "headers": { "Cache-Control": "no-store" },
+      "continue": true
+    },
+    {
+      "src": "/admin(?:/.*)?",
+      "headers": { "Cache-Control": "no-store" },
+      "continue": true
+    },
+    {
+      "src": "/admin/demo-runtime/worker\\.js",
+      "headers": {
+        "Content-Type": "application/javascript; charset=utf-8",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'none'"
+      },
+      "continue": true
+    },
+    {
+      "src": "/admin/demo-runtime/postgres\\.wasm",
+      "headers": { "Content-Type": "application/wasm" },
+      "continue": true
+    },
+    {
+      "src": "/admin/demo-runtime/postgres\\.data",
+      "headers": { "Content-Type": "application/octet-stream" },
+      "continue": true
+    },
+    {
+      "src": "/(api(?:/.*)?|admin(?:/demo)?/?|youth-welfare/?|vip-announce(?:/index\\.html|/)?|checkin/?|lifegen(?:/index\\.html|/)?|tracker(?:/index\\.html|/)?|)",
+      "dest": "/api/index",
+      "transforms": [{ "type": "request.path", "op": "set", "args": "/$1" }]
+    },
+    { "handle": "filesystem" },
+    {
+      "src": "/(.*)",
+      "dest": "/api/index",
+      "transforms": [{ "type": "request.path", "op": "set", "args": "/$1" }]
     }
   ]
 }

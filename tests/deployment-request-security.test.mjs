@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { safeKey, safeArchiveHash, safeScope, safePublishBody } from '../src/deployment.js';
+import { zipSync, strToU8 } from 'fflate';
+import { safeKey, safeArchiveHash, safeScope, safePublishBody, DEPLOY_SETTINGS, inspectArchive } from '../src/deployment.js';
 
 test('deployment IDs reject objects, arrays, empty strings and path separators',()=>{
  for(const value of [null,undefined,{},[],['team_1'],42,'','../../api','team/id'])
@@ -24,4 +25,23 @@ test('publish body rejects tampered parameter types and requires literal confirm
  assert.equal(safePublishBody({...base,confirm:'true'}).confirm,false);
  for(const payload of [undefined,null,[],{...base,project_id:{}},{...base,archive_hash:['f'.repeat(64)]}])
   assert.throws(()=>safePublishBody(payload));
+});
+
+test('the publishing helper removes migration-bearing build commands from trusted archives',()=>{
+ const files={
+  'package.json':JSON.stringify({name:'lifegen-neon',version:'test',dependencies:{express:'1'},scripts:{build:'node scripts/check.mjs'}}),
+  'package-lock.json':'{}','vercel.json':JSON.stringify({buildCommand:'npm run build && npm run db:migrate'}),
+  'api/index.js':'','src/app.js':'','src/admin-assets.js':'',
+  'frontend/demo/runtime.js':'','frontend/demo/worker.js':'','scripts/build-browser-demo.mjs':'',
+  'public/lifegen/index.html':'','public/admin/index.html':'',
+  'database/001_init.sql':'','scripts/migrate.mjs':''
+ };
+ const zipped=Buffer.from(zipSync(Object.fromEntries(Object.entries(files).map(([name,text])=>[name,strToU8(text)]))));
+ const inspected=inspectArchive(zipped);
+ const normalized=JSON.parse(Buffer.from(inspected.files.find(file=>file.file==='vercel.json').data,'base64').toString());
+ assert.equal(DEPLOY_SETTINGS.buildCommand,'npm run build');
+ assert.equal(normalized.buildCommand,'npm run build');
+ assert.equal(normalized.outputDirectory,'public');
+ assert.equal(normalized.framework,null);
+ assert.doesNotMatch(DEPLOY_SETTINGS.buildCommand,/migrat|db:|supabase/i);
 });

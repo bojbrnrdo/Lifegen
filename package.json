@@ -5,12 +5,13 @@
   "type": "module",
   "description": "LIFEGEN website with an integrated Lifegroup Tracker Admin portal and Supabase PostgreSQL",
   "engines": {
-    "node": ">=20.19.0"
+    "node": "22.x"
   },
   "scripts": {
     "start": "node scripts/serve.mjs",
     "dev": "node scripts/serve.mjs",
-    "build": "npm run build:carousel && node scripts/check.mjs",
+    "build": "npm run build:carousel && npm run build:browser-demo && node scripts/check.mjs",
+    "build:browser-demo": "node scripts/build-browser-demo.mjs",
     "db:migrate": "node scripts/migrate.mjs",
     "supabase:bundle": "node scripts/bundle-supabase.mjs",
     "db:backup": "node scripts/backup.mjs",
@@ -25,11 +26,13 @@
     "assets:version": "node scripts/version-assets.mjs",
     "video:add": "node scripts/add-video.mjs",
     "test:lifeide-browser": "node tests/lifeide-browser-smoke.mjs",
+    "test:browser-demo": "npm run build:browser-demo && node tests/browser-demo-browser.mjs",
     "build:carousel": "esbuild frontend/depth-carousel/index.jsx --bundle --format=iife --jsx=automatic --minify --outfile=public/lifegen/depth-carousel.js",
     "dev:local": "node scripts/start-local-demo.mjs",
     "build:lifeide": "esbuild frontend/lifeide/codemirror.js --bundle --format=iife --minify --outfile=public/lifeide/codemirror.bundle.js"
   },
   "dependencies": {
+    "@electric-sql/pglite": "0.2.14",
     "compression": "1.8.2",
     "cookie-parser": "1.4.7",
     "csv-parse": "7.0.3",
@@ -62,6 +65,7 @@
     "@codemirror/view": "^6.43.15",
     "esbuild": "^0.25.12",
     "gsap": "^3.15.1",
+    "playwright-core": "1.65.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   }

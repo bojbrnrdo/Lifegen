@@ -102,7 +102,7 @@ Supabase's database endpoints can present a chain that ends in a project-minted 
 1. In the Supabase dashboard open **Project Settings → Database → SSL configuration** and download the project certificate (a PEM `.crt` file). Keep the `-----BEGIN CERTIFICATE-----` and `-----END CERTIFICATE-----` lines.
 2. Add a private server variable `DATABASE_SSL_ROOT_CERT` whose value is that PEM text. Multi-line values work; a single line with `\n` escapes is also accepted. Vercel: **Project → Settings → Environment Variables**, Production and Preview.
 3. Redeploy. LIFEGEN adds the project CA to Node's bundled Mozilla root certificates, so both the project CA and the public roots stay trusted. Certificate verification (`rejectUnauthorized: true`) is unchanged.
-4. Confirm it took effect: in the build log, the `npm run db:migrate` step prints either `TLS: certificate verification is enabled with the Supabase project CA from DATABASE_SSL_ROOT_CERT plus the system root certificates.` or `... (no DATABASE_SSL_ROOT_CERT set)`. It never prints the certificate itself. Then check `/api/health`.
+4. Check `/api/health` after an authorized deployment. The build does not run migrations. If a migration is separately authorized and executed, its log reports which TLS trust store was used without printing the certificate.
 
 Notes:
 
@@ -114,13 +114,11 @@ Notes:
 ## Deploy and verify
 
 1. Set the private `DATABASE_URL`, `DATABASE_DIRECT_URL`, and `SETUP_KEY` on the server/hosting project. Use the pooler host on Vercel, and add `DATABASE_SSL_ROOT_CERT` only if the build reports the self-signed-chain error (see the TLS section above).
-2. Deploy the application. The configured build runs `npm run build && npm run db:migrate`; the migration command uses `DATABASE_DIRECT_URL` and skips versions already applied in the SQL Editor.
+2. Deploy only after approval. The configured build runs `npm run build`, not a database migration. Any migration is a separate operation requiring explicit approval, a backup and a reviewed target database.
 3. Visit `/api/health`. A configured and migrated database returns `{"ok":true,"database":"supabase-postgresql"}`.
 4. Open `/admin`, create the first administrator using `SETUP_KEY`, then remove `SETUP_KEY` from the host and redeploy.
-5. Open Admin → **VIP Designs** and upload one landscape PNG. Preview it on the projector
-   at `/vip-announce?preview=1`. Reload the page: the same design must come back, because
-   the pick is recorded in the database against the Sunday, not chosen per browser.
-6. Submit one test registration on the public website. In Admin → **Lifegroup Tracker → Needs Lifegroup**, the person should appear with a **VIP signup** badge. Assign that person to a group; they should disappear from the unassigned queue and appear in the group roster. A new registration also appears in **Registrations** because it creates the `people` and `vip_registrations` rows in the same database transaction.
+5. Test VIP Design uploads and projector selections only with separate authorization; these operations write to database/storage.
+6. Test public registration only with separate authorization from the database owner: submissions create real `people` and `vip_registrations` rows. The browser-local demo does not replace or intercept public registration.
 
 ### VIP announcement artwork storage
 

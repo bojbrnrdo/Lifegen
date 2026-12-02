@@ -110,7 +110,8 @@ publicRouter.post('/service-checkin',async(req,res)=>{
  if(pass.service_date!==today()||!isSunday(today()))return res.status(403).json({error:'This printed QR is valid only on its Sunday service date.'});
  const vip=await readVip(req);
  if(!vip)return res.status(401).json({error:'Please recover or register your VIP portal before checking in.'});
- if(!safeEqual(req.get('x-csrf-token'),vip.csrf_token))return res.status(403).json({error:'Refresh the page before checking in.'});
+ req.user=vip; // The verified VIP session supplies this request's CSRF token.
+ if(!req.user.csrf_token||!safeEqual(req.get('x-csrf-token'),req.user.csrf_token))return res.status(403).json({error:'Refresh the page before checking in.'});
  const result=await transaction(async client=>{
   const previous=(await client.query('SELECT id,status FROM vip_checkins WHERE registration_id=$1 AND date_key=$2 FOR UPDATE',[vip.id,pass.service_date])).rows[0];
   if(previous){
@@ -275,7 +276,8 @@ publicRouter.post('/vip/restore',async(req,res)=>{
 publicRouter.post('/checkins',async(req,res)=>{
  checkOrigin(req);await rateLimit(req,'checkin',20);
  const vip=await readVip(req);if(!vip)throw httpError(401,'Register or recover your VIP portal first.');
- if(!safeEqual(req.get('x-csrf-token'),vip.csrf_token))throw httpError(403,'Refresh your portal before checking in.');
+ req.user=vip; // The verified VIP session supplies this request's CSRF token.
+ if(!req.user.csrf_token||!safeEqual(req.get('x-csrf-token'),req.user.csrf_token))throw httpError(403,'Refresh your portal before checking in.');
  const day=today();if(!isSunday(day))throw httpError(400,'Check-in is available on Sundays only, using Asia/Manila time.');
  const result=await transaction(async client=>{
   const old=(await client.query('SELECT * FROM vip_checkins WHERE registration_id=$1 AND date_key=$2',[vip.id,day])).rows[0];if(old){if(old.status==='invalid')return (await client.query("UPDATE vip_checkins SET status='pending',validated_by=NULL,validated_at=NULL WHERE id=$1 RETURNING id,date_key,status",[old.id])).rows[0];return old;}
@@ -295,10 +297,23 @@ publicRouter.post('/posts',async(req,res)=>{
  const result=await transaction(async client=>{const id=await allocateId(client,'community_posts');return (await client.query('INSERT INTO community_posts(id,type,author,content,is_anonymous) VALUES($1,$2,$3,$4,$5) RETURNING id,type,author,content,is_anonymous,created_at',[id,type,author,content,anonymous])).rows[0];});
  res.status(201).json(result);
 });
+// The anonymous reactor cookie is also used to prevent duplicate reactions. A
+// separate derived token gives the public prayer action CSRF protection without
+// a database session or revealing the HttpOnly cookie to page scripts.
+const validReactor=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{43}$/.test(value);
+const prayerCsrf=reactor=>hashToken('lifegen-prayer-csrf:'+reactor);
+publicRouter.get('/prayer-session',(req,res)=>{
+ let reactor=req.cookies?.lg_reactor;
+ if(!validReactor(reactor)){reactor=randomToken();res.cookie('lg_reactor',reactor,{...cookieOptions(req),maxAge:90*86400000});}
+ res.set('Cache-Control','no-store').json({csrf_token:prayerCsrf(reactor)});
+});
 publicRouter.post('/posts/:id/pray',async(req,res)=>{
  checkOrigin(req);await rateLimit(req,'prayer-reaction',100,60);
  const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1)throw httpError(400,'Invalid post.');
- let reactor=req.cookies?.lg_reactor;if(!reactor){reactor=randomToken();res.cookie('lg_reactor',reactor,{...cookieOptions(req),maxAge:90*86400000});}
+ const reactor=req.cookies?.lg_reactor;
+ if(!validReactor(reactor))throw httpError(403,'Refresh the page before praying.');
+ req.session={csrf_token:prayerCsrf(reactor)};
+ if(!safeEqual(req.get('x-prayer-csrf-token'),req.session.csrf_token))throw httpError(403,'Refresh the page before praying.');
  const count=await transaction(async client=>{
   if(!(await client.query('SELECT id FROM community_posts WHERE id=$1 AND NOT is_hidden',[id])).rows.length)throw httpError(404,'Post not found.');
   await client.query('INSERT INTO prayer_reactions(post_id,visitor_hash) VALUES($1,$2) ON CONFLICT DO NOTHING',[id,hashToken(reactor)]);

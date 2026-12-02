@@ -6,7 +6,7 @@ import {assertNotLeaderMembership} from './leader-member-guard.js';
 
 const SEX_OF = { boys: 'male', girls: 'female' };
 const DAYS = new Set(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']);
-const SOLID_TARGET = 6; // Attendance target, not a membership capacity.
+export const SOLID_TARGET = 6; // Attendance target, not a membership capacity.
 export const NETWORK_CELL_LEADER_LIMIT = 12;
 export const CELL_MEMBER_LIMIT = 12;
 // A configured capacity may narrow a Cell, but the tracker still enforces the

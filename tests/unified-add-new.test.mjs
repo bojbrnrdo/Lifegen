@@ -74,10 +74,9 @@ test('duplicates, role assignments and interrupted saves are handled',()=>{
  assert.match(modal,/state\.pending\[mode\]\.group=result/);
  assert.match(modal,/state\.pending\[mode\]\.network=result/);
  assert.match(modal,/api\.ensureNetworkLeaderGroup\(network\.id\)/);
- // A Cell Leader joins the Network Leader's cell as a *member* (the same way a
- // Network Leader joins their pastor's cell); their own Cell is what makes them
- // a Cell Leader, so no 'leader' membership is written for them.
- assert.match(modal,/api\.assignLifegroup\(team\.lifegroup_id,created\.id,\{role:'member'/);
+ // A new Cell Leader defaults to member; reusing an existing leader must not
+ // overwrite their membership's role/tier or silently move them elsewhere.
+ assert.match(modal,/api\.assignLifegroup\(team\.lifegroup_id,created\.id,\{sex:sexOf\[gender\]\}\)/);
  assert.doesNotMatch(modal,/role:'leader'/);
  assert.match(modal,/role:'member'/);
 });
