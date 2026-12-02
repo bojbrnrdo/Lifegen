@@ -211,7 +211,12 @@ export async function withState(fn,{actor=null,write=false,dryRun=false,tables=T
 const READ_TABLES={
  person:['people'],
 };
-export const runDomain=(method,args=[],actor=null,write=false)=>withState(async({data,client})=>{
+export const runDomain=async(method,args=[],actor=null,write=false)=>{
+ if(['demoStatus','demoLoad','demoRemove'].includes(method)) {
+  const { demoOperation } = await import('./demo-data.js');
+  return demoOperation(method,actor);
+ }
+ return withState(async({data,client})=>{
  // Archiving a person must not break an active Network or Cell leadership, so
  // the two leadership tables are read inside the same transaction first.
  if(method==='archivePerson'){
@@ -222,6 +227,7 @@ export const runDomain=(method,args=[],actor=null,write=false)=>withState(async(
  // nothing has to be mirrored into vip_checkins. The check-in IS the record.
  return await domain[method](...args);
 },{actor,write,tables:READ_TABLES[method]||TABLES});
+};
 export function stateId(data,table) {data.seq[table]=(data.seq[table]||0)+1;return data.seq[table];}
 export async function allocateId(client,entity) {const {rows}=await client.query('UPDATE id_counters SET last_id=last_id+1 WHERE entity=$1 RETURNING last_id',[entity]);if(!rows[0]) throw new Error('Unknown entity counter');return rows[0].last_id;}
 export async function databaseBackup(client) {

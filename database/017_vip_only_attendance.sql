@@ -15,7 +15,7 @@
 -- progress and the registration streaks.
 --
 -- Non-destructive to VIP data: every distinct Sunday a VIP attended is copied
--- into vip_checkins before services/records are dropped, so no VIP loses an
+-- into vip_checkins before services/records are retired, so no VIP loses an
 -- attendance, and the Gift Tracker threshold (4 Sundays) keeps its meaning.
 BEGIN;
 SELECT pg_advisory_xact_lock(72114026);
@@ -67,11 +67,15 @@ FROM (
 WHERE p.id = firsts.person_id
   AND (p.date_first_attended IS NULL OR p.date_first_attended > firsts.first_date);
 
--- 3. The audit trail referenced services by id; that column goes with the table.
---    audit_log (the real, append-only log) is untouched.
-DROP TABLE IF EXISTS records;
-DROP TABLE IF EXISTS audit;
-DROP TABLE IF EXISTS services;
+-- Flush deferred FK trigger events before ALTER TABLE / CREATE INDEX.
+SET CONSTRAINTS ALL IMMEDIATE;
+
+-- 3. Retire the old tables without destroying historical non-VIP attendance
+-- or its audit trail. Renames retain rows, foreign keys, RLS and privileges.
+-- The application no longer reads these tables; audit_log is untouched.
+ALTER TABLE records RENAME TO legacy_records;
+ALTER TABLE audit RENAME TO legacy_audit;
+ALTER TABLE services RENAME TO legacy_services;
 
 -- 4. Lookups the check-in paths rely on.
 CREATE INDEX IF NOT EXISTS vip_checkins_status_date_idx ON vip_checkins(status, date_key);

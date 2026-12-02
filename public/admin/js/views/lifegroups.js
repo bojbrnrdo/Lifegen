@@ -333,7 +333,7 @@ export async function renderLifegroups({main, query}) {
   </div>
 
   ${can('people:view')?html`<p class="lg-module-note">Manage the group hierarchy here. For full profiles, records, and search, open <a href="#/people">People directory ${icon('arrow-right',14)}</a>.</p>`:''}
-  ${document.querySelector('#app')?.dataset.demo === 'true' && can('settings:manage') ? html`<div class="card mb-2"><div class="card__body"><div class="row row--between" style="gap:12px;flex-wrap:wrap"><div><strong>Preview demo members</strong><p class="small muted">Fill active Cells across all Networks with fictional members, up to six per Cell. Existing members are preserved.</p></div><button type="button" class="btn" id="fillDemoNetworkMembers">Fill demo members</button></div></div></div>` : ''}
+  ${document.querySelector('#app')?.dataset.demo === 'true' && can('settings:manage') ? html`<div class="card mb-2"><div class="card__body"><div class="row row--between" style="gap:12px;flex-wrap:wrap"><div><strong>Preview demo members</strong><p class="small muted">Fill active Cells across all Networks with fictional members, up to six per Cell. Existing members are preserved. Builds Bishop and Pastora → 12 Networks each → 6 Cell Leaders per Network → 6 members per Cell. Existing demo Networks are connected and topped up.</p></div><button type="button" class="btn" id="fillDemoNetworkMembers">Fill demo members</button></div><p id="fillDemoResult" class="small mt-2" role="status" aria-live="polite"></p></div></div>` : ''}
 
   <nav class="lg-tabs" role="tablist" aria-label="Lifegroups sections">
    ${TABS.map(t=>html`<button type="button" role="tab" class="lg-tabs__tab" id="lgTab-${t.id}" data-tab="${t.id}"
@@ -390,11 +390,28 @@ export async function renderLifegroups({main, query}) {
  </section>`;
 
  main.querySelector('#fillDemoNetworkMembers')?.addEventListener('click', async event => {
-  const ok=await confirmDialog({title:'Fill demo members?',message:'Add fictional members to active Cells in all active Networks, up to six people per Cell. Existing members will not be changed. This is only available in the local preview.',confirmText:'Fill demo members'});
-  if(!ok)return;
-  await withLoading(event.currentTarget, async()=>{
-   try { const result=await api.fillDemoNetworkMembers(); toast(result.created ? `Added ${result.created} fictional members across ${result.cells} Cells.` : 'All active Cells are already filled, or no Cells exist.'); await renderLifegroups({main,query}); }
-   catch(e) { toast(e.message,'error'); }
+  const button=event.currentTarget;
+  await withLoading(button, async()=>{
+   const status=main.querySelector('#fillDemoResult');
+   try {
+    const ok=await confirmDialog({title:'Fill demo members?',message:'Add fictional members to active Cells in all active Networks, up to six people per Cell. Build or top up the full demo hierarchy: Bishop and Pastora, twelve Networks each, six Cell Leaders per Network, and six members per Cell. Existing members will not be changed. This is only available in the local preview.',confirmText:'Fill demo members'});
+    if(!ok)return;
+    if(status)status.textContent='Adding fictional demo members…';
+    const result=await api.fillDemoNetworkMembers();
+    const message=result.created || result.structure_created
+     ? `${result.structure_created?'Built or topped up the Bishop/Pastora hierarchy (12 Networks each, 6 Cell Leaders per Network). ':''}Added ${result.created} fictional members across ${result.cells} Cells.`
+     : result.reason==='no_eligible_cells'
+      ? 'No eligible active Cells found. Add an active Cell under an active Network with its own Cell Leader, then try again.'
+      : 'All active Cells already have six members. No new members were needed.';
+    toast(message);
+    await renderLifegroups({main,query});
+    const updatedStatus=main.querySelector('#fillDemoResult');
+    if(updatedStatus)updatedStatus.textContent=message;
+   } catch(e) {
+    const message=e.message||'Demo members could not be added. Please try again.';
+    if(status)status.textContent=message;
+    toast(message,'error');
+   }
   });
  });
 

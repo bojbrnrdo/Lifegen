@@ -31,3 +31,10 @@ test('demo members receive distinct realistic first and last names', () => {
     seen.add(full);
   }
 });
+
+test('full demo hierarchy has two pastors, twelve Networks each, six Cells per Network and six members per Cell', async () => {
+  const { DEMO_HIERARCHY } = await import('../src/demo-hierarchy.js');
+  assert.deepEqual(DEMO_HIERARCHY, {networksPerPastor:12,cellsPerNetwork:6,membersPerCell:6});
+  assert.equal(2 * DEMO_HIERARCHY.networksPerPastor * DEMO_HIERARCHY.cellsPerNetwork, 144);
+  assert.equal(2 * DEMO_HIERARCHY.networksPerPastor * DEMO_HIERARCHY.cellsPerNetwork * DEMO_HIERARCHY.membersPerCell, 864);
+});
