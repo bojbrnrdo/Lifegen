@@ -43,9 +43,15 @@ test('retired Developer environment and Dev tools are not Admin routes',()=>{
  assert.doesNotMatch(shell,/#\/dev\/(?:ide|git|packaging)/);
 });
 
-test('Vercel redirects retired LifeIDE and Dev JS asset paths away from public static files',()=>{
+test('Vercel redirects retired LifeIDE and Dev JS asset paths before the public filesystem',()=>{
  const config=JSON.parse(readFileSync(new URL('../vercel.json',import.meta.url),'utf8'));
- for(const url of ['/lifeide','/lifeide/','/lifeide/:path*','/admin/js/views/devWorkspace.js','/admin/js/views/developer.js']) assert.ok(config.redirects.some(r=>r.source===url&&r.destination==='/admin'),url);
+ const filesystem=config.routes.findIndex(route=>route.handle==='filesystem');
+ assert.ok(filesystem>0);
+ for(const url of ['/lifeide','/lifeide/','/lifeide/editor/app.js','/admin/js/views/devWorkspace.js','/admin/js/views/developer.js']) {
+  const route=config.routes.slice(0,filesystem).find(r=>r.src&&!r.continue&&new RegExp(`^(?:${r.src})$`).test(url));
+  assert.equal(route?.status,307,url);
+  assert.equal(route.headers.Location,'/admin',url);
+ }
 });
 
 test('People and LifeGroups remain separate functional Admin modules',()=>{

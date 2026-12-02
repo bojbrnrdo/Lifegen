@@ -82,7 +82,9 @@ test('Settings points to the Community board instead of duplicating moderation',
 });
 
 test('admin assets are cache-busted at a version that includes the section', () => {
-  const version = server.match(/ADMIN_ASSET_VERSION='(\d+\.\d+\.\d+)'/)?.[1];
+  const assets = readFileSync(new URL('../src/admin-assets.js', import.meta.url), 'utf8');
+  const version = assets.match(/ADMIN_ASSET_VERSION\s*=\s*'(\d+\.\d+\.\d+)'/)?.[1];
+  assert.match(server, /import \{ ADMIN_ASSET_VERSION \} from '\.\/admin-assets\.js'/);
   const [a, b, c] = (version || '0.0.0').split('.').map(Number);
   const atLeast = a > 2 || (a === 2 && (b > 4 || (b === 4 && c >= 5)));
   assert.ok(atLeast, `ADMIN_ASSET_VERSION=${version} must be >= 2.4.5`);

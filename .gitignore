@@ -18,3 +18,6 @@ preview/lifegroups-mock-*.html
 # Disposable embedded preview database and tooling cache.
 .cache/
 preview-db/data/
+# Rebuilt during npm run build; do not commit generated WASM or Admin asset copies.
+public/admin/demo-runtime/
+public/admin/_assets-*/

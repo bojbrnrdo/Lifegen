@@ -22,7 +22,7 @@ export async function renderDashboard({ main }) {
       </div>
       <div class="page-actions">
         ${can('registrations:manage') && !state.standalone ? html`<a class="btn btn--primary" href="#/registrations">${icon('qr')} VIP registrations</a>` : ''}
-        <a class="btn" href="#/calendar">${icon('calendar')} Calendar</a>
+        ${!state.browserDemo?html`<a class="btn" href="#/calendar">${icon('calendar')} Calendar</a>`:''}
       </div>
     </div>
 

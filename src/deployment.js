@@ -45,7 +45,9 @@ export function supabaseDeploymentVariables(env=process.env){
   ['LOCAL_DEMO','false'],['HOSTED_PREVIEW','false'],['ENABLE_DEPLOY_HELPER','false'],['LEGACY_VIP_RESTORE','false'],['SITE_URL','']
  ].map(([key,value])=>({key,value,type:['DATABASE_URL','DATABASE_DIRECT_URL','DATABASE_SSL_ROOT_CERT','SETUP_KEY'].includes(key)?'sensitive':'plain',target:['production','preview']}));
 }
-export const DEPLOY_SETTINGS={framework:'express',installCommand:'npm ci',buildCommand:'npm run build && npm run db:migrate',outputDirectory:null,rootDirectory:null,nodeVersion:'22.x'};
+// Publishing code must not implicitly mutate the connected database. Migrations
+// are a separate, explicitly authorized operation, never part of a build.
+export const DEPLOY_SETTINGS={framework:null,installCommand:'npm ci',buildCommand:'npm run build',outputDirectory:'public',rootDirectory:null,nodeVersion:'22.x'};
 export const deploymentHelperEnabled=()=>process.env.ENABLE_DEPLOY_HELPER==='true'&&!process.env.VERCEL;
 
 export function inspectArchive(buffer){
@@ -71,12 +73,13 @@ export function inspectArchive(buffer){
   files.push({file,data:data.toString('base64'),encoding:'base64'});
  }
  const map=new Map(files.map(f=>[f.file,f]));
- for(const required of ['package.json','package-lock.json','vercel.json','src/app.js','public/lifegen/index.html','public/admin/index.html','database/001_init.sql','scripts/migrate.mjs'])if(!map.has(required))throw httpError(400,'The ZIP is missing '+required+'.');
+ for(const required of ['package.json','package-lock.json','vercel.json','api/index.js','src/app.js','src/admin-assets.js','frontend/demo/runtime.js','frontend/demo/worker.js','scripts/build-browser-demo.mjs','public/lifegen/index.html','public/admin/index.html','database/001_init.sql','scripts/migrate.mjs'])if(!map.has(required))throw httpError(400,'The ZIP is missing '+required+'.');
  let pkg,config;
  try{pkg=JSON.parse(strFromU8(entries[prefix+'package.json']));config=JSON.parse(strFromU8(entries[prefix+'vercel.json']));}catch{throw httpError(400,'The ZIP has invalid project configuration.');}
  if(pkg.name!=='lifegen-neon'||!pkg.dependencies?.express)throw httpError(400,'Choose the LIFEGEN application ZIP, not another project.');
- // Normalize older trusted editions too: one root, Express, automatic output.
- config.framework='express';config.outputDirectory=null;config.installCommand='npm ci';config.buildCommand=DEPLOY_SETTINGS.buildCommand;
+ // Keep the generated static output and single Express function together;
+ // older incompatible archives fail the required-file checks above.
+ config.framework=null;config.outputDirectory='public';config.installCommand='npm ci';config.buildCommand=DEPLOY_SETTINGS.buildCommand;
  map.get('vercel.json').data=Buffer.from(JSON.stringify(config,null,2)+'\n').toString('base64');
  return {hash:sha(buffer),version:String(pkg.version||''),files,files_count:files.length,size:buffer.length,flattened:Boolean(prefix)};
 }

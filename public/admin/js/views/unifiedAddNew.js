@@ -1,4 +1,4 @@
-import {api} from '../api.js';
+import {api,browserDemoActive} from '../api.js';
 import {icon,openModal,closeModal,withLoading,toast} from '../ui.js';
 import {fileToDataUrl,duplicateGuard} from './personForm.js';
 
@@ -20,8 +20,9 @@ function panel(mode,initial){
  // What the button says, in the user's words rather than the record's.
  const submitOf={pastor:'Create the pastor Network',network:'Create the Network',cell:'Create the Cell',member:'Add this person',vip:'Register the VIP guest'};
  const gender=(mode==='pastor'||mode==='network'||mode==='vip'||mode==='member')?'<fieldset class="unified-add__gender"><legend>Boy or girl?</legend><label><input type="radio" name="network_gender" value="boys" aria-label="Boy">'+svg('mars',20)+'</label><label><input type="radio" name="network_gender" value="girls" aria-label="Girl">'+svg('venus',20)+'</label></fieldset>':'';
- const network=mode==='pastor'||mode==='network'||mode==='vip'?'':'<label class="unified-add__field">Which Network?<select data-field="network" required><option value="">Choose the Network first</option></select><small>Only Networks of the gender you picked are listed.</small></label>'+
- (mode==='network'?'<label class="unified-add__field">Under which pastor? <select data-field="parent"><option value="">On its own (no pastor above it)</option></select><small>Choose the Bishop or Pastora whose cell this Network Leader will join.</small></label>':'');
+ const network=mode==='network'
+  ? '<label class="unified-add__field">Under which pastor? <select data-field="parent"><option value="">On its own (no pastor above it)</option></select><small>Choose the Bishop or Pastora whose cell this Network Leader will join.</small></label>'
+  : mode==='pastor'||mode==='vip'?'':'<label class="unified-add__field">Which Network?<select data-field="network" required><option value="">Choose the Network first</option></select><small>Only Networks of the gender you picked are listed.</small></label>';
  const cell=mode==='member'?'<label class="unified-add__field">Which Cell?<select data-field="cell" required disabled><option value="">Choose the Cell first</option></select><small>Choose a Network above and its Cells appear here.</small></label>':'';
  const memberNetworkStatus=mode==='member'?'<div class="alert alert--info unified-add__network-status" data-network-status role="status" hidden></div>':'';
  const membershipTier=mode==='member'?'<fieldset class="unified-add__tier" aria-label="How well do we know this person?"><legend>How well do we know them?</legend><label><input type="radio" name="member_tier" value="new" checked/><span><b>New</b> — just joined, still getting to know the group</span></label><label><input type="radio" name="member_tier" value="solid"/><span><b>Settled</b> — attends regularly and is committed</span></label><small>Most new people start as New. You can switch to Settled at any time from the Cell page.</small></fieldset>':'';
@@ -45,9 +46,13 @@ function panel(mode,initial){
 
 /** Unified admin entry: children are People profiles, not login accounts. */
 export function createAddNewModal({initialTab='network',networkId=null,personId=null,onSaved=()=>{}}={}){
- if(!modes.includes(initialTab))initialTab='network';
- const tabs=modes.map((mode,i)=>'<button type="button" role="tab" id="tab-'+mode+'" aria-controls="unified-'+mode+'" aria-selected="'+(mode===initialTab)+'" tabindex="'+(mode===initialTab?0:-1)+'" data-tab="'+mode+'" title="'+purposeOf[mode]+'">'+svg(['star','network','people','user','user'][i],18)+' '+tabLabel[mode]+'</button>').join('');
- const modal=openModal({title:'Add something new',wide:true,body:'<div class="unified-add"><div class="unified-add__tabs" role="tablist" aria-label="What would you like to add?">'+tabs+'</div>'+modes.map(m=>panel(m,initialTab)).join('')+'</div>',footer:'<button type="button" class="btn" data-close>Close</button>'});
+ // VIP registration is a live-only workflow; do not offer a button that cannot
+ // be completed from the isolated browser demo.
+ const availableModes=browserDemoActive?modes.filter(mode=>mode!=='vip'):modes;
+ if(!availableModes.includes(initialTab))initialTab='network';
+ const tabIcon={pastor:'star',network:'network',cell:'people',member:'user',vip:'user'};
+ const tabs=availableModes.map(mode=>'<button type="button" role="tab" id="tab-'+mode+'" aria-controls="unified-'+mode+'" aria-selected="'+(mode===initialTab)+'" tabindex="'+(mode===initialTab?0:-1)+'" data-tab="'+mode+'" title="'+purposeOf[mode]+'">'+svg(tabIcon[mode],18)+' '+tabLabel[mode]+'</button>').join('');
+ const modal=openModal({title:'Add something new',wide:true,body:'<div class="unified-add"><div class="unified-add__tabs" role="tablist" aria-label="What would you like to add?">'+tabs+'</div>'+availableModes.map(m=>panel(m,initialTab)).join('')+'</div>',footer:'<button type="button" class="btn" data-close>Close</button>'});
  modal.querySelector('[data-close]').onclick=closeModal;
  const state={networkId:networkId?Number(networkId):null,networks:[],photos:{pastor:null,network:null,cell:null,member:null,vip:null},busy:false,pending:{},keys:{vip:crypto.randomUUID().replaceAll('-','')}};
  const getForm=mode=>modal.querySelector('[data-form="'+mode+'"]');
@@ -59,7 +64,7 @@ export function createAddNewModal({initialTab='network',networkId=null,personId=
      form.querySelector('[name=last_name]').value=p.last_name||'';
      if(p.sex==='male'||p.sex==='female'){
        const opt=form.querySelector('[name=network_gender][value="'+(p.sex==='male'?'boys':'girls')+'"]');
-       if(opt)opt.checked=true;
+       if(opt){opt.checked=true;opt.dispatchEvent(new Event('change',{bubbles:true}));}
      }
      if(initialTab==='vip')for(const field of ['age','school','inviter','contact_number']){
        const input=form.querySelector('[name='+field+']');
@@ -72,14 +77,24 @@ export function createAddNewModal({initialTab='network',networkId=null,personId=
  const clear=mode=>{getForm(mode).querySelector('[data-error]').hidden=true;};
  const networkStatus=message=>{const target=getForm('member').querySelector('[data-network-status]');target.textContent=message||'';target.hidden=!message;};
  const setTab=mode=>{
-  if(state.busy||!modes.includes(mode))return;
-  modes.forEach(m=>{const active=m===mode;modal.querySelector('#unified-'+m).hidden=!active;const tab=modal.querySelector('#tab-'+m);tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;});
+  if(state.busy||!availableModes.includes(mode))return;
+  availableModes.forEach(m=>{const active=m===mode;modal.querySelector('#unified-'+m).hidden=!active;const tab=modal.querySelector('#tab-'+m);tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;});
  };
  modal.querySelectorAll('[data-tab]').forEach(button=>{
   button.onclick=()=>setTab(button.dataset.tab);
-  button.onkeydown=e=>{if(!['ArrowRight','ArrowLeft','Home','End'].includes(e.key))return;e.preventDefault();const i=modes.indexOf(button.dataset.tab),j=e.key==='Home'?0:e.key==='End'?modes.length-1:(i+(e.key==='ArrowRight'?1:modes.length-1))%modes.length;setTab(modes[j]);modal.querySelector('#tab-'+modes[j]).focus();};
+  button.onkeydown=e=>{if(!['ArrowRight','ArrowLeft','Home','End'].includes(e.key))return;e.preventDefault();const i=availableModes.indexOf(button.dataset.tab),j=e.key==='Home'?0:e.key==='End'?availableModes.length-1:(i+(e.key==='ArrowRight'?1:availableModes.length-1))%availableModes.length;setTab(availableModes[j]);modal.querySelector('#tab-'+availableModes[j]).focus();};
  });
  const findNetwork=id=>state.networks.find(n=>Number(n.id)===Number(id));
+ function filterPastors(){
+  const form=getForm('network'),select=form.querySelector('[data-field=parent]');
+  const gender=form.querySelector('[name=network_gender]:checked')?.value;
+  select.querySelectorAll('option[data-gender]').forEach(option=>{
+   const mismatch=Boolean(gender&&option.dataset.gender!==gender);
+   option.hidden=mismatch;option.disabled=mismatch;
+   if(mismatch&&option.selected)select.value='';
+  });
+ }
+ getForm('network').querySelectorAll('[name=network_gender]').forEach(radio=>radio.addEventListener('change',filterPastors));
  async function loadCells(){
   const netId=Number(getForm('member').querySelector('[data-field=network]').value);
   const select=getForm('member').querySelector('[data-field=cell]'),previous=select.value;
@@ -109,9 +124,14 @@ export function createAddNewModal({initialTab='network',networkId=null,personId=
    if(parentSelect){
     const keep=parentSelect.value;
     parentSelect.replaceChildren(new Option('On its own (no pastor above it)',''));
-    state.networks.filter(n=>Number(n.child_count||0)>0||(!n.parent_network_id&&state.networks.some(c=>String(c.parent_network_id)===String(n.id))))
-     .forEach(n=>parentSelect.add(new Option((n.leader_name?n.leader_name+' — ':'')+n.name,String(n.id))));
+    // A new pastor may have no child Networks yet; excluding empty roots makes
+    // it impossible to add the first one. The server also requires a root.
+    state.networks.filter(n=>!n.parent_network_id&&n.leader_person_id).forEach(n=>{
+     const option=new Option((n.leader_name?n.leader_name+' — ':'')+n.name,String(n.id));
+     option.dataset.gender=n.gender||'';parentSelect.add(option);
+    });
     if([...parentSelect.options].some(o=>o.value===keep))parentSelect.value=keep;
+    filterPastors();
    }
   }
   for(const mode of ['cell','member']){
@@ -128,7 +148,7 @@ export function createAddNewModal({initialTab='network',networkId=null,personId=
   loadCells();
  };
  getForm('member').querySelector('[data-field=cell]').onchange=()=>clear('member');
- for(const mode of modes){
+ for(const mode of availableModes){
   const f=getForm(mode),input=f.querySelector('[data-photo]');
   input.onchange=async()=>{
    const file=input.files?.[0];if(!file)return;
@@ -147,7 +167,7 @@ export function createAddNewModal({initialTab='network',networkId=null,personId=
   getForm(mode).reset();state.photos[mode]=null;delete state.pending[mode];if(mode==='vip')state.keys.vip=crypto.randomUUID().replaceAll('-','');
   getForm(mode).querySelector('[data-photo-preview]').innerHTML=svg('user',28);
   const duplicates=getForm(mode).querySelector('[data-duplicate]');duplicates.hidden=true;delete duplicates.dataset.ack;
-  if(mode!=='network'&&mode!=='vip'&&state.networkId)getForm(mode).querySelector('[data-field=network]').value=String(state.networkId);
+  if((mode==='cell'||mode==='member')&&state.networkId)getForm(mode).querySelector('[data-field=network]').value=String(state.networkId);
  }
  async function submit(mode){
   if(state.busy)return;
@@ -157,10 +177,13 @@ export function createAddNewModal({initialTab='network',networkId=null,personId=
   const existingId=Number(f.querySelector('[name=existing_person_id]').value)||null;
   if(!existingId&&(!first||!last))return error(mode,'Type the first and last name.');
   if(!f.querySelector('[data-consent]').checked)return error(mode,'Please tick the consent box before saving.');
-  const network=mode==='network'||mode==='vip'?null:findNetwork(Number(f.querySelector('[data-field=network]').value));
+  const network=(mode==='cell'||mode==='member')?findNetwork(Number(f.querySelector('[data-field=network]').value)):null;
   if(mode==='cell'&&!network)return error(mode,'Choose which Network this Cell belongs to.');
-  const gender=(mode==='network'||mode==='vip'||(mode==='member'&&!network))?f.querySelector('[name=network_gender]:checked')?.value:network.gender;
+  const gender=(mode==='pastor'||mode==='network'||mode==='vip'||(mode==='member'&&!network))?f.querySelector('[name=network_gender]:checked')?.value:network.gender;
   if(!gender)return error(mode,'Choose whether this is for boys or for girls.');
+  const parentId=mode==='network'?Number(f.querySelector('[data-field=parent]').value)||null:null;
+  const parent=parentId?findNetwork(parentId):null;
+  if(parentId&&(!parent||parent.parent_network_id||!parent.leader_person_id||parent.gender!==gender))return error(mode,'Choose an active pastor Network of the same gender.');
   const cellId=mode==='member'?Number(f.querySelector('[data-field=cell]').value):null;
   const memberTier=mode==='member'?f.querySelector('[name=member_tier]:checked')?.value:null;
   // Members without an eligible Cell may be saved for Needs Cell follow-up.
@@ -168,7 +191,7 @@ export function createAddNewModal({initialTab='network',networkId=null,personId=
   for(const field of ['facebook_url','instagram_url','tiktok_url','x_url','youtube_url']){
    const value=f.querySelector('[name='+field+']').value.trim();if(value)person[field]=value;
   }
-  const fingerprint=JSON.stringify({person,existingId,networkId:network?.id||null,cellId,memberTier});
+  const fingerprint=JSON.stringify({person,existingId,networkId:network?.id||null,parentId,cellId,memberTier});
   const pending=state.pending[mode];
   if(pending&&pending.fingerprint!==fingerprint)return error(mode,'This person was already saved. Finish the earlier step before changing their details.');
   if(!pending&&!existingId&&!(await duplicateGuard(person,f.querySelector('[data-duplicate]'))))return;
@@ -209,6 +232,8 @@ export function createAddNewModal({initialTab='network',networkId=null,personId=
      // Top of the hierarchy: a pastor Network (Bishop / Pastora) plus the cell
      // that will hold their Network Leaders.
      const priorNetwork=state.networks.find(n=>Number(n.leader_person_id)===Number(created.id));
+     if(priorNetwork&&(priorNetwork.parent_network_id||priorNetwork.gender!==gender))
+      throw new Error('This person already leads a different Network. Review its pastor and gender before creating a pastor Network.');
      const result=state.pending[mode].network||priorNetwork||await api.createNetwork({
        name:((created.first_name||first)+' '+(created.last_name||last)).slice(0,120),
        gender, leader_person_id:created.id, is_active:true,
@@ -223,11 +248,25 @@ export function createAddNewModal({initialTab='network',networkId=null,personId=
      onSaved({mode,person:created,network:result});
     }else if(mode==='network'){
      const priorNetwork=state.networks.find(n=>Number(n.leader_person_id)===Number(created.id));
-     const result=state.pending[mode].network||priorNetwork||await api.createNetworkStructure({leader_person_id:created.id,gender,cell_leaders:[]});
+     if(priorNetwork&&parentId&&Number(priorNetwork.parent_network_id)!==parentId)
+      throw new Error('This person already leads a different Network. Review it before changing its pastor.');
+     const result=state.pending[mode].network||priorNetwork||(parentId
+      ? await api.createNetwork({name:((created.first_name||first)+' '+(created.last_name||last)+' Network').slice(0,120),gender,leader_person_id:created.id,parent_network_id:parentId,is_active:true})
+      : await api.createNetworkStructure({leader_person_id:created.id,gender,cell_leaders:[]}));
      state.pending[mode].network=result;
+     if(parentId){
+      await api.ensureNetworkLeaderGroup(result.id);
+      const pastorTeam=await api.ensureNetworkLeaderGroup(parentId);
+      // No confirm_move: an existing different assignment must be reviewed,
+      // not silently replaced. Omitting role also preserves an existing role.
+      await api.assignLifegroup(pastorTeam.lifegroup_id,created.id,{sex:sexOf[gender]});
+     }
      await api.setDiscipleshipClassification(created.id,'network_leader','Network Leader');
      state.networkId=Number(result.id);
-     await loadNetworks();reset(mode);
+     await loadNetworks();
+     // The prior pastor selection must not remain selected in the next step.
+     for(const next of ['cell','member'])getForm(next).querySelector('[data-field=network]').value=String(state.networkId);
+     await loadCells();reset(mode);
      toast('Network created. Next, add the Cell Leaders.');
      state.busy=false;setTab('cell');
      onSaved({mode,person:created,network:result});
@@ -237,11 +276,11 @@ export function createAddNewModal({initialTab='network',networkId=null,personId=
      if(priorCell&&Number(priorCell.network_id)!==Number(network.id))throw new Error('This person already leads a Cell in another Network. Move that Cell here first, or choose someone else.');
      const result=state.pending[mode].group||priorCell||await api.createLifegroup({name:((created.first_name||first)+' '+(created.last_name||last)+' Cell').slice(0,120),gender,network_id:network.id,network_manual:true,leader_person_id:created.id,capacity:12});
      state.pending[mode].group=result;
-     // In this hierarchy the Cell Leader is a *member* of the Network Leader's
-     // cell, just as the Network Leader is a member of their pastor's cell.
-     // Their own Cell above is what makes them a Cell Leader.
+     // A new Cell Leader joins the Network Leader's Cell as a member by
+     // default. Omit role/tier so reusing an already assigned person does not
+     // change their existing membership; never silently confirm a move.
      const team=await api.ensureNetworkLeaderGroup(network.id);
-     await api.assignLifegroup(team.lifegroup_id,created.id,{role:'member',sex:sexOf[gender]});
+     await api.assignLifegroup(team.lifegroup_id,created.id,{sex:sexOf[gender]});
      await api.setDiscipleshipClassification(created.id,'cell_leader','Cell Leader');
      state.networkId=Number(network.id);
      reset(mode);
@@ -258,7 +297,7 @@ export function createAddNewModal({initialTab='network',networkId=null,personId=
      reset(mode);toast('Person added to the Cell.');onSaved({mode,person:created,membership:assigned});
     }
    });
-  }catch(e){error(mode,(state.pending[mode]?'The person was saved, but adding them to the Cell did not finish: ':'')+(e.message||'That did not save. Please try again.'));}
+  }catch(e){error(mode,(state.pending[mode]?'The person was saved, but the remaining steps did not finish: ':'')+(e.message||'That did not save. Please try again.'));}
   finally{state.busy=false;}
  }
  loadNetworks().catch(e=>{

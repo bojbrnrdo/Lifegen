@@ -11,6 +11,8 @@ import QRCode from 'qrcode';
 import {signServicePass} from './service-qr.js';
 import { query, transaction, withState, runDomain, logAction, stateId, connectionHint } from './db.js';
 import { fillDemoNetworkMembers } from './demo-network-members.js';
+import { guardBrowserDemoRequests } from './browser-demo-security.js';
+import { ADMIN_ASSET_VERSION } from './admin-assets.js';
 import { domain, today, httpError, fullNameSafe, DEFAULT_SETTINGS, isSunday } from './domain.js';
 import { peopleList, peopleSearch, dashboardRead } from './read-model.js';
 import { publicRouter, siteUrls, currentPrize } from './public-api.js';
@@ -41,13 +43,16 @@ import {
   revokeYouthWelfareAccess, youthWelfareAccessActivity, youthWelfareDataStatus,
 } from './youth-welfare.js';
 const app=express();
-const ADMIN_ASSET_VERSION='2.4.9';
 // VIP profile status is promoted to Member at five distinct present Sundays.
 const root=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const production=process.env.NODE_ENV==='production'||Boolean(process.env.VERCEL);
 app.disable('x-powered-by');if(process.env.VERCEL||process.env.LOCAL_DEMO==='true'||process.env.HOSTED_PREVIEW==='true'||process.env.TRUST_PROXY==='true')app.set('trust proxy',1);
 app.use((req,res,next)=>{res.locals.nonce=crypto.randomBytes(16).toString('base64');next();});
-app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'",(req,res)=>`'nonce-${res.locals.nonce}'`],styleSrc:["'self'","'unsafe-inline'",'https://fonts.googleapis.com'],fontSrc:["'self'",'data:','https://fonts.gstatic.com'],imgSrc:["'self'",'data:','blob:'],connectSrc:["'self'"],frameSrc:["'self'",'https://www.youtube-nocookie.com','https://www.youtube.com','https://player.vimeo.com','https://www.facebook.com','https://drive.google.com'],mediaSrc:["'self'",'https:'],objectSrc:["'none'"],baseUri:["'self'"],formAction:["'self'"],frameAncestors:production?["'self'"]:null,upgradeInsecureRequests:production?[]:null}},xFrameOptions:production?{action:'sameorigin'}:false,crossOriginEmbedderPolicy:false}));
+app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'",(req,res)=>`'nonce-${res.locals.nonce}'`,req=>/^\/admin\/(?:demo\/?|demo-runtime\/.*)$/.test(req.path)?"'wasm-unsafe-eval'":"'self'"],styleSrc:["'self'","'unsafe-inline'",'https://fonts.googleapis.com'],fontSrc:["'self'",'data:','https://fonts.gstatic.com'],imgSrc:["'self'",'data:','blob:'],connectSrc:["'self'"],frameSrc:["'self'",'https://www.youtube-nocookie.com','https://www.youtube.com','https://player.vimeo.com','https://www.facebook.com','https://drive.google.com'],mediaSrc:["'self'",'https:'],objectSrc:["'none'"],baseUri:["'self'"],formAction:["'self'"],frameAncestors:production?["'self'"]:null,upgradeInsecureRequests:production?[]:null}},xFrameOptions:production?{action:'sameorigin'}:false,crossOriginEmbedderPolicy:false}));
+// Helmet defaults to no-referrer. Within the same origin only, retain the demo
+// page path so the API guard can also reject accidental direct fetch/downloads.
+// No referrer is sent to external origins.
+app.use((req,res,next)=>{if(/^\/admin\/demo\/?$/.test(req.path))res.set('Referrer-Policy','same-origin');next();});
 app.use(cookieParser());
 app.use(express.json({limit:'512kb'}));
 // The Admin Dev tools have been retired. Deny their legacy URLs, APIs and static assets.
@@ -58,6 +63,7 @@ app.use(compression({filter:(req,res)=>{const type=String(res.getHeader('Content
 // All tracker and public API payloads are small JSON documents (the deployment ZIP
 // upload uses its own raw-body parser with a separate limit).
 app.use('/api',(req,res,next)=>{res.set('Cache-Control','no-store');next();});
+app.use('/api',guardBrowserDemoRequests);
 app.use('/api/public',publicRouter);
 app.use('/api/deploy',createDeploymentRouter());
 app.get('/api/health',async(req,res)=>{try{const r=await query('SELECT to_regclass(\'public.people\') IS NOT NULL AS schema_ready');res.status(r.rows[0].schema_ready?200:503).json({ok:r.rows[0].schema_ready,database:process.env.LOCAL_DEMO==='true'?'local-postgresql-demo':'supabase-postgresql'});}catch(e){const hint=connectionHint(e);console.error('[LIFEGEN health]',e.code||e.name,hint||'Database connection unavailable. Details withheld from the public response.');res.status(503).json({ok:false,message:'Set the private Supabase PostgreSQL connection and apply the SQL migrations.'});}});
@@ -87,6 +93,18 @@ app.post('/api/auth/admin-recovery',async(req,res)=>{
 });
 app.post('/api/auth/logout',requireStaff,async(req,res)=>{checkOrigin(req);checkCsrf(req);await query('DELETE FROM staff_sessions WHERE token_hash=$1',[req.actor.session_hash]);clearStaffCookie(req,res);res.json({});});
 app.post('/api/auth/password',requireStaff,async(req,res)=>{checkOrigin(req);checkCsrf(req);res.json(await changePassword(req.actor,req.body.current,req.body.next));});
+// Browser demo data never reaches the server. These endpoints only verify the
+// existing real administrator session; each local operation rechecks it, and
+// the authorization POST keeps the normal same-origin and CSRF protections.
+const requireBrowserDemoAdmin=(req)=>{if(req.actor.role_id!=='admin')throw httpError(403,'Only an administrator can use the browser demo.');};
+app.get('/api/browser-demo/session',requireStaff,(req,res)=>{
+ requireBrowserDemoAdmin(req);
+ res.json({user:publicUser(req.actor),csrf_token:req.actor.csrf_token,today:today()});
+});
+app.post('/api/browser-demo/authorize',requireStaff,(req,res)=>{
+ checkOrigin(req);checkCsrf(req);requireBrowserDemoAdmin(req);
+ res.json({user_id:req.actor.id});
+});
 // Dedicated Youth Welfare API. Every endpoint requires an explicit Youth Welfare
 // permission (the restricted Youth Welfare roles or main Admin); profile data comes
 // from the canonical People table and VIP-linked people are filtered server-side.
@@ -478,6 +496,7 @@ app.get('/',(req,res)=>{
  return page(res,'lifegen');
 });
 app.get(['/admin','/admin/'],async(req,res)=>{let actor=null;try{actor=await readStaff(req);}catch{}if(['youth_welfare_admin','youth_welfare_staff','youth_welfare_viewer'].includes(actor?.role_id))return res.redirect(303,'/youth-welfare');return page(res,'admin');});
+app.get(['/admin/demo','/admin/demo/'],requireStaff,async(req,res)=>{requireBrowserDemoAdmin(req);return page(res,'admin');});
 app.get(['/youth-welfare','/youth-welfare/'],async(req,res)=>{let actor=null;try{actor=await readStaff(req);}catch{}if(actor&&!actor.permissions.includes('youth_welfare:view'))return res.redirect(303,'/admin');return page(res,'youth-welfare');});
 // Fullscreen VIP announcement projector. Deliberately public and read-only: it
 // exposes only the VIP full name and inviter that are already projected in the

@@ -1,6 +1,6 @@
 # Material that must not ship with a Git-based Vercel deployment.
-# The runtime needs: package.json, package-lock.json, vercel.json, src/, public/,
-# database/ and scripts/ (see scripts/check.mjs and DEPLOY-FIRST.md).
+# The runtime needs: package.json, package-lock.json, vercel.json, api/, src/,
+# public/, frontend/, database/ and scripts/ (see scripts/check.mjs).
 # Note: docs/ and DEPLOY-FIRST.md are intentionally NOT ignored here, to stay
 # consistent with scripts/package-vercel.mjs, which ships them in the release ZIP.
 tests/
@@ -14,3 +14,6 @@ google_drive/
 .venv/
 
 .cache/
+# Rebuilt by the Vercel build command from the checked-in sources.
+public/admin/demo-runtime/
+public/admin/_assets-*/

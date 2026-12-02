@@ -1,0 +1,44 @@
+name: Browser demo safety
+
+on:
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser-demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Test isolated runtime, packaging and request guards
+        run: node --test --test-concurrency=1 tests/browser-demo-build.test.mjs tests/browser-demo-package.test.mjs tests/browser-demo-runtime.test.mjs tests/browser-demo-security.test.mjs tests/demo-network-members.test.mjs
+      - name: Build a clean local Vercel output (no deploy or database)
+        run: node tests/build-vercel-demo-fixture.mjs
+      - name: Check generated assets, routing, headers and function
+        env:
+          VERCEL_DEMO_OUTPUT: .cache/vercel-demo-fixture/.vercel/output
+        run: node --test tests/browser-demo-vercel-output.test.mjs
+      - name: Browser acceptance with the local Vercel-output simulation
+        env:
+          VERCEL_DEMO_OUTPUT: .cache/vercel-demo-fixture/.vercel/output
+        run: |
+          if command -v google-chrome >/dev/null 2>&1; then
+            export CHROME_PATH="$(command -v google-chrome)"
+          elif command -v chromium >/dev/null 2>&1; then
+            export CHROME_PATH="$(command -v chromium)"
+          else
+            echo "Chrome or Chromium is required" >&2
+            exit 1
+          fi
+          node tests/browser-demo-browser.mjs
