@@ -83,6 +83,10 @@ body{background:#f5f7f9;color:var(--text);font-size:14px;line-height:1.5}
   padding:0 23px;display:flex;align-items:center;gap:20px;
   min-width:0;
 }
+.app>.topbar::before{
+  content:"";position:absolute;inset:-18px 0 auto 0;height:36px;
+  background:#f5f7f9;z-index:-1;pointer-events:none;
+}
 .app>.topbar #menuToggle{color:#fff;flex:none}
 .header-search{
   display:flex;align-items:center;gap:7px;

@@ -44,6 +44,29 @@ export function simplifyNetworkDetail(main, { cells, cal, manage, leaderRegister
   const extraEdit = node?.querySelector('#editNet2')?.closest('.row.mt-1');
   if (extraEdit) extraEdit.remove();
 
+  const childrenEl = tree.querySelector('.tree__children');
+  const childNodes = childrenEl ? Array.from(childrenEl.children) : [];
+  if (childrenEl) {
+    if (childNodes.length <= 1) {
+      childrenEl.dataset.treeLayout = 'single';
+    } else if (childNodes.length === 2) {
+      childrenEl.dataset.treeLayout = 'pair';
+    } else if (childNodes.length === 3) {
+      childrenEl.dataset.treeLayout = 'trio';
+    } else {
+      childrenEl.dataset.treeLayout = 'spine';
+      const rows = [];
+      for (let i = 0; i < childNodes.length; i += 2) {
+        const row = document.createElement('div');
+        row.className = 'tree__row';
+        row.append(childNodes[i]);
+        if (childNodes[i + 1]) row.append(childNodes[i + 1]);
+        rows.push(row);
+      }
+      childrenEl.replaceChildren(...rows);
+    }
+  }
+
   const leaderChips = node?.querySelector('#addCellLeader')?.closest('.row') || null;
   const workspace = document.createElement('div');
   workspace.className = 'network-detail__workspace';

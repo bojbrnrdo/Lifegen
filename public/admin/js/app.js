@@ -1,7 +1,7 @@
 /**
  * LIFEGEN Admin front-end bootstrap: auth gate, layout, router, global search.
  */
-import { api, startLiveUpdates, browserDemoActive } from './api.js';
+import { api, startLiveUpdates, browserDemoActive, previewHandoffUrl } from './api.js';
 import { brandMark } from './brand.js';
 import { esc, html, icon, toast, errorState, ROLE_LABELS, closeModal, confirmDialog } from './ui.js';
 import { renderLogin, renderSetup } from './views/auth.js';
@@ -161,7 +161,7 @@ function renderShell() {
   const app = document.getElementById('app');
   app.className = state.browserDemo ? 'app browser-demo' : 'app';
   app.innerHTML = `
-    ${state.browserDemo ? '<div class="demo-mode-banner" role="status"><strong>DEMO MODE — fictional data</strong><span id="demoProgress">Only in this browser</span><a href="/admin#/settings">Exit demo</a></div>' : ''}
+    ${state.browserDemo ? '<div class="demo-mode-banner" role="status"><strong>DEMO MODE — fictional data</strong><span id="demoProgress">Only in this browser</span><a id="demoBannerExit" href="/admin#/settings">Exit demo</a></div>' : ''}
     <header class="topbar">
       <button class="icon-btn" id="menuToggle" aria-label="Open menu">${icon('menu', 22).value}</button>
       <a class="brand brand--compact" href="#/dashboard"><span class="brand__mark">${brandMark}</span><span class="brand__text"><strong>LIFEGEN</strong><small>Admin portal</small></span></a>
@@ -206,6 +206,11 @@ function renderShell() {
     document.getElementById('backdrop').classList.toggle('show');
   };
   document.getElementById('backdrop').onclick = closeSidebar;
+  document.getElementById('demoBannerExit')?.addEventListener('click',e=>{
+    if(!api.getPreviewSessionToken())return;
+    e.preventDefault();
+    location.assign(previewHandoffUrl('/admin','/settings'));
+  });
   document.querySelectorAll('[data-demo-live-public]').forEach(link=>link.addEventListener('click',async event=>{
     event.preventDefault();
     const ok=await confirmDialog({title:'Open the live public website?',message:'The public website is not part of the demo. Registrations there are real and go to the ministry database. Do not submit fictional people.',confirmText:'Open live website'});

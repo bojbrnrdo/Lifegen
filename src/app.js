@@ -496,7 +496,12 @@ app.get('/',(req,res)=>{
  return page(res,'lifegen');
 });
 app.get(['/admin','/admin/'],async(req,res)=>{let actor=null;try{actor=await readStaff(req);}catch{}if(['youth_welfare_admin','youth_welfare_staff','youth_welfare_viewer'].includes(actor?.role_id))return res.redirect(303,'/youth-welfare');return page(res,'admin');});
-app.get(['/admin/demo','/admin/demo/'],requireStaff,async(req,res)=>{requireBrowserDemoAdmin(req);return page(res,'admin');});
+app.get(['/admin/demo','/admin/demo/'],async(req,res,next)=>{
+ if(!previewSessionTokensEnabled())return requireStaff(req,res,err=>err?next(err):Promise.resolve().then(()=>{requireBrowserDemoAdmin(req);return page(res,'admin');}).catch(next));
+ let actor=null;try{actor=await readStaff(req);}catch{}
+ if(actor){req.actor=actor;requireBrowserDemoAdmin(req);}
+ return page(res,'admin');
+});
 app.get(['/youth-welfare','/youth-welfare/'],async(req,res)=>{let actor=null;try{actor=await readStaff(req);}catch{}if(actor&&!actor.permissions.includes('youth_welfare:view'))return res.redirect(303,'/admin');return page(res,'youth-welfare');});
 // Fullscreen VIP announcement projector. Deliberately public and read-only: it
 // exposes only the VIP full name and inviter that are already projected in the

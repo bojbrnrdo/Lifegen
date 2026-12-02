@@ -820,18 +820,29 @@ export async function renderLifegroup({ main }, id) {
       ${g.leads_network ? html`<div class="card">
         <div class="card__header"><h2>Cell leaders</h2><span class="hint">${g.member_count} / ${g.max_members}</span></div>
         <div class="card__body card__body--flush" id="membersCard">
-          ${g.members.length ? html`<div class="table-wrap"><table class="table table--stack">
-            <thead><tr><th>Cell Leader</th><th>Came (last 4 weeks)</th><th>Their Cell</th><th class="num">People</th><th class="num">Settled</th><th class="num">New</th>${manage ? raw('<th></th>') : ''}</tr></thead>
-            <tbody>${g.members.map((m) => { const lg = g.led_groups.find((x) => x.leader_person_id === m.id); return html`<tr data-pid="${m.id}" class="cl-row" data-lg="${lg ? lg.id : ''}" title="${lg ? 'Show how their Cell is doing' : ''}">
-              <td data-label="" class="nowrap"><span class="cl-caret" aria-hidden="true"></span><a href="#/people/${m.id}"><b>${fullName(m)}</b></a><div class="code">${m.person_code}</div>${lg ? raw('<div class="small cl-tap">Tap to see how their Cell is doing</div>') : ''}</td>
-              <td data-label="Present" class="nowrap"><span class="l4slot muted small">…</span></td>
-              <td data-label="Their Cell" class="nowrap">${lg ? html`<a href="#/lifegroups/${lg.id}">View members</a>` : raw('<span class="muted">No members assigned</span>')}</td>
-              <td data-label="Members" class="num">${lg ? lg.member_count : '—'}</td>
-              <td data-label="Settled" class="num nowrap">${lg ? (lg.solid_count >= g.solid_target ? raw(`<span class="badge badge--present badge--nodot" title="This Cell is thriving">${lg.solid_count}</span>`) : html`<span class="nowrap">${lg.solid_count}<span class="muted small">/${g.solid_target}</span></span>`) : '—'}</td>
-              <td data-label="New" class="num">${lg ? lg.member_count - lg.solid_count : '—'}</td>
-              ${manage ? html`<td data-label="" class="actions nowrap">${memberActions(m, g)}</td>` : ''}
-            </tr>`; })}</tbody></table></div>
-            <div class="card__footer small muted">${dotsKey()}</div>` : html`<div class="empty" style="padding:28px"><p>No cell leaders yet.${manage ? raw(' Use <b>Add member</b> to add up to 12 cell leaders.') : ''}</p></div>`}
+          ${g.members.length ? html`<div class="cl-grid">
+            ${g.members.map((m) => { const lg = g.led_groups.find((x) => x.leader_person_id === m.id); return html`<article data-pid="${m.id}" class="cl-card" data-lg="${lg ? lg.id : ''}" title="${lg ? 'Show how their Cell is doing' : ''}">
+              <div class="cl-card__top">
+                <div class="cl-card__who">
+                  ${lg ? html`<span class="cl-caret" aria-hidden="true">${icon('chevR', 14)}</span>` : ''}
+                  <div><a href="#/people/${m.id}"><b>${fullName(m)}</b></a><div class="code">${m.person_code}</div></div>
+                </div>
+                <div class="cl-card__link">${lg ? html`<a class="btn btn--sm" href="#/lifegroups/${lg.id}">View members</a>` : raw('<span class="small muted">No Cell yet</span>')}</div>
+              </div>
+              <div class="cl-card__stats">
+                <div class="cl-card__stat"><span>People</span><strong data-stat="members">${lg ? lg.member_count : '—'}</strong></div>
+                <div class="cl-card__stat"><span>Settled</span><strong data-stat="settled">${lg ? (lg.solid_count >= g.solid_target ? raw(`<span class="badge badge--present badge--nodot" title="This Cell is thriving">${lg.solid_count}</span>`) : html`<span class="nowrap">${lg.solid_count}<span class="muted small">/${g.solid_target}</span></span>`) : '—'}</strong></div>
+                <div class="cl-card__stat"><span>New</span><strong data-stat="new">${lg ? lg.member_count - lg.solid_count : '—'}</strong></div>
+              </div>
+              <div class="cl-card__meta">
+                <span class="small muted">Present: <span class="l4slot">…</span></span>
+                ${lg ? raw('<span class="small cl-tap">Tap to see Cell</span>') : ''}
+              </div>
+              ${manage ? html`<div class="cl-card__actions">${memberActions(m, g)}</div>` : ''}
+              <div class="cl-detail" hidden></div>
+            </article>`; })}
+          </div>
+          <div class="card__footer small muted">${dotsKey()}</div>` : html`<div class="empty" style="padding:28px"><p>No cell leaders yet.${manage ? raw(' Use <b>Add member</b> to add up to 12 cell leaders.') : ''}</p></div>`}
         </div>
       </div>` : html`<div class="card lifegroup-detail__members">
         <div class="card__header lifegroup-detail__members-head"><div><h2>${icon('people',18)} People in this Cell</h2><p class="small muted">Tap a person to see more, or use the buttons to add, move or remove them.</p></div><span class="hint">${g.member_count} / 12</span></div>
@@ -893,7 +904,7 @@ export async function renderLifegroup({ main }, id) {
     renderProgressCard(progressCard, g.id, { onChange: () => {}, onLoaded: (p) => {
     // fill in the last-4-weeks cells now that progress data is here
     const by = new Map(p.members.map((m) => [m.id, m.last4]));
-    main.querySelectorAll('#membersCard tr[data-pid] .l4slot').forEach((el) => { const l4 = by.get(Number(el.closest('tr').dataset.pid)); if (l4) el.outerHTML = memberDots(l4).value + (l4.consistency_pct != null ? ` <span class="small muted">${l4.consistency_pct}%</span>` : ''); else el.textContent = '—'; });
+    main.querySelectorAll('#membersCard [data-pid] .l4slot').forEach((el) => { const l4 = by.get(Number(el.closest('[data-pid]').dataset.pid)); if (l4) el.outerHTML = memberDots(l4).value + (l4.consistency_pct != null ? ` <span class="small muted">${l4.consistency_pct}%</span>` : ''); else el.textContent = '—'; });
     main.querySelectorAll('#membersCard [data-tier]').forEach((b) => {
       const row = b.closest('tr'); const cell = row && row.querySelector('[data-label="Last 4 weeks"]'); const l4 = by.get(Number(b.dataset.tier));
       if (cell && l4) cell.innerHTML = memberDots(l4).value + (l4.consistency_pct != null ? ` <span class="small muted">${l4.consistency_pct}%</span>` : '');
@@ -906,30 +917,30 @@ export async function renderLifegroup({ main }, id) {
       catch (e) { toast(e.message, 'error'); }
     });
   });
-  // Network leader view: click a cell leader row to expand their own Cell's Open / Closed cell
-  main.querySelectorAll('#membersCard tr.cl-row').forEach((row) => {
-    row.onclick = (ev) => {
-      if (ev.target.closest('a, button')) return;
-      const lgId = Number(row.dataset.lg);
+  // Network leader view: click a cell leader card to expand their own Cell's Open / Closed cell
+  main.querySelectorAll('#membersCard .cl-card').forEach((card) => {
+    card.onclick = (ev) => {
+      if (ev.target.closest('a, button, .cl-detail')) return;
+      const lgId = Number(card.dataset.lg);
       if (!lgId) { toast('This cell leader has no Cell yet.', 'info'); return; }
-      const next = row.nextElementSibling;
-      if (next && next.classList.contains('cl-detail')) { next.remove(); row.classList.remove('is-open'); return; }
-      const tr = document.createElement('tr'); tr.className = 'cl-detail';
-      const td = document.createElement('td'); td.colSpan = row.children.length; td.dataset.label = '';
-      td.innerHTML = '<div class="loading small" style="padding:12px 16px">Loading…</div>';
-      tr.appendChild(td); row.after(tr); row.classList.add('is-open');
+      const detail = card.querySelector('.cl-detail');
+      if (!detail) return;
+      if (!detail.hidden) { detail.hidden = true; detail.innerHTML = ''; card.classList.remove('is-open'); return; }
+      detail.hidden = false;
+      detail.innerHTML = '<div class="loading small" style="padding:8px 4px">Loading…</div>';
+      card.classList.add('is-open');
       const draw = async () => {
         let p;
-        try { p = await api.lifegroupProgress(lgId, 4); } catch (e) { td.innerHTML = html`<div class="alert alert--error" style="margin:10px 16px">${e.message}</div>`; return; }
+        try { p = await api.lifegroupProgress(lgId, 4); } catch (e) { detail.innerHTML = html`<div class="alert alert--error">${e.message}</div>`; return; }
         const solid = p.members.filter((m) => m.tier === 'solid').length;
-        td.innerHTML = html`<div class="cl-detail__head small"><a href="#/lifegroups/${lgId}"><b>View Cell Leader</b></a><span class="muted"> · ${p.members.length} people · ${solid} settled / ${p.target}${solid >= p.target ? ' · thriving' : ''} · ${p.members.length - solid} new or not regular</span></div>
-          ${p.members.length ? memberSections(p.members.map((m) => ({ ...m, name: `${m.first_name} ${m.last_name}` })), { manage }) : raw('<div class="small muted" style="padding:10px 16px">No members yet.</div>')}`;
-        // keep the summary row in sync after a move
-        const cellOf = (label) => row.querySelector(`td[data-label="${label}"]`);
-        if (cellOf('Members')) cellOf('Members').textContent = p.members.length;
-        if (cellOf('New')) cellOf('New').textContent = p.members.length - solid;
-        if (cellOf('Settled')) cellOf('Settled').innerHTML = solid >= p.target ? `<span class="badge badge--present badge--nodot" title="This Cell is thriving">${solid}</span>` : `<span class="nowrap">${solid}<span class="muted small">/${p.target}</span></span>`;
-        td.querySelectorAll('[data-tier]').forEach((b) => {
+        detail.innerHTML = html`<div class="cl-detail__head small"><a href="#/lifegroups/${lgId}"><b>View Cell Leader</b></a><span class="muted"> · ${p.members.length} people · ${solid} settled / ${p.target}${solid >= p.target ? ' · thriving' : ''} · ${p.members.length - solid} new or not regular</span></div>
+          ${p.members.length ? memberSections(p.members.map((m) => ({ ...m, name: `${m.first_name} ${m.last_name}` })), { manage }) : raw('<div class="small muted" style="padding:8px 0">No members yet.</div>')}`;
+        // keep the summary stats in sync after a move
+        const setStat = (key, value) => { const el = card.querySelector(`[data-stat="${key}"]`); if (el) el.innerHTML = value; };
+        setStat('members', String(p.members.length));
+        setStat('new', String(p.members.length - solid));
+        setStat('settled', solid >= p.target ? `<span class="badge badge--present badge--nodot" title="This Cell is thriving">${solid}</span>` : `<span class="nowrap">${solid}<span class="muted small">/${p.target}</span></span>`);
+        detail.querySelectorAll('[data-tier]').forEach((b) => {
           b.onclick = () => withLoading(b, async () => {
             try { await api.setTier(lgId, Number(b.dataset.tier), b.dataset.to); toast(b.dataset.to === 'solid' ? 'Marked as Settled.' : 'Marked as New.'); await draw(); }
             catch (e) { toast(e.message, 'error'); }
