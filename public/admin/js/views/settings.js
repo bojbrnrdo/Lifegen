@@ -1,10 +1,9 @@
-import { api, downloadBlob } from '../api.js';
+import { api, downloadBlob, previewHandoffUrl } from '../api.js';
 import { state, can } from '../app.js';
 import { html, icon, toast, confirmDialog, withLoading, formData, fmtNum, openModal, closeModal, ROLE_LABELS } from '../ui.js';
 export async function renderSettings({main}){
  if(state.browserDemo)return renderBrowserDemoSettings({main});
  const admin=can('settings:manage');let sys=null;try{if(admin)sys=await api.system();}catch(err){toast('Database details could not load. Other settings remain available.','error');}
- let demo=null;if(admin&&state.preview)try{demo=await api.demoStatus();}catch{}
  main.innerHTML=html`<div class="page-header"><div><h1>Settings</h1><p class="sub">Church details, staff accounts and backups.</p></div></div>
  <div class="alert alert--info mb-2">${icon('info')}<span><b>${state.preview?'Local PostgreSQL demonstration':'Supabase PostgreSQL (server-side)'}.</b> The public website, Admin portal, VIP registrations and Lifegroup Tracker use the same database. Member records are no longer stored only in this browser. Database passwords never appear in the website code.</span></div>
  <div class="grid grid--2"><div class="stack">
@@ -15,21 +14,18 @@ export async function renderSettings({main}){
  </div><div class="stack">
  ${admin?html`<div class="card"><div class="card__header"><h2>Backup & connection</h2></div><div class="card__body"><dl class="dl"><div><dt>Database</dt><dd>${sys?.db_file||'Unavailable'}</dd></div><div><dt>People</dt><dd>${sys?.counts?fmtNum(sys.counts.people):'—'}</dd></div><div><dt>VIP registrations</dt><dd>${sys?.counts?fmtNum(sys.counts.vip_registrations):'—'}</dd></div><div><dt>VIP check-ins</dt><dd>${sys?.counts?fmtNum(sys.counts.vip_attendances):'—'}</dd></div></dl><button class="btn btn--primary mt-2" id="backupBtn">${icon('download')} Download database backup</button><p class="small muted mt-2">Backups contain private records. Keep them encrypted and access-restricted. Passwords and active sign-in sessions are not exported.</p><a class="btn mt-2" href="#/qr-poster">Registration QR poster</a></div></div>
  <div class="card"><div class="card__header"><h2>Browser demo mode</h2></div><div class="card__body"><p class="small muted mb-2">Explore fictional records without changing the ministry database. This browser keeps its own demo; it is not shared across devices and clearing site data removes it. The public website remains live.</p><a class="btn btn--primary" id="enterBrowserDemo" href="/admin/demo#/lifegroups">Enter demo mode</a></div></div>
- ${state.preview?html` <div class="card"><div class="card__header"><h2>Demo data</h2></div><div class="card__body"><p class="small muted mb-2">24 fictional people with VIP registrations and verified Sunday check-ins. Only available in an isolated local database; never mixed with real records.</p><p class="small mb-2">${demo ? (demo.loaded ? `${fmtNum(demo.people)} demo people loaded.` : 'No demo data loaded.') : 'Demo status could not load. Reload Settings to retry.'}</p>${demo?.reason?html`<p class="small muted mb-2">${demo.reason}</p>`:''}<button class="btn btn--primary" id="loadDemo" ${demo?.can_load?'':'disabled'}>Load demo data</button> <button class="btn" id="removeDemo" ${demo?.enabled&&demo?.loaded?'':'disabled'}>Remove demo data</button></div></div>`:''}
  <div class="card"><div class="card__header"><h2>Community board</h2></div><div class="card__body"><p class="small muted mb-2">Prayer requests, testimonies and praise on the public wall — edit messages, hide posts, or delete them permanently.</p><a class="btn btn--primary" href="#/community">${icon('inbox')} Open community board</a></div></div>`:html`<div class="card"><div class="card__header"><h2>Your access</h2></div><div class="card__body"><p>You are using a <b>${state.user.role_id}</b> account. Backups and account management are restricted to administrators.</p><a href="#/privacy" class="btn mt-2">Privacy notice</a></div></div>`}
  </div></div>`;
+ main.querySelector('#enterBrowserDemo')?.addEventListener('click',e=>{
+  if(!api.getPreviewSessionToken())return;
+  e.preventDefault();
+  location.assign(previewHandoffUrl('/admin/demo','/lifegroups'));
+ });
  main.querySelector('#passwordForm').onsubmit=e=>{e.preventDefault();withLoading(e.submitter,async()=>{const b=formData(e.target);if(b.next!==b.confirm)return toast('Passwords do not match.','error');try{await api.changePassword(b.current,b.next);e.target.reset();toast('Password changed.');}catch(err){toast(err.message,'error');}});};
  if(!admin)return;
  main.querySelector('#churchForm').onsubmit=e=>{e.preventDefault();withLoading(e.submitter,async()=>{try{state.settings={...state.settings,...await api.saveSettings(formData(e.target))};toast('Church details saved.');}catch(err){toast(err.message,'error');}});};
  try{const prize=await api.getPrize();main.querySelector('#prizeDescription').value=prize?.value||'';main.querySelector('#prizeMonth').textContent='Current month: '+(prize?.month||'Unavailable');}catch(err){main.querySelector('#prizeMonth').textContent='Prize details could not load. Please try again.';toast('Could not load monthly prize.','error');}
  main.querySelector('#prizeForm').onsubmit=e=>{e.preventDefault();withLoading(e.submitter,async()=>{try{await api.setPrize(formData(e.target).prize);toast('Prize saved for this month.');}catch(err){toast(err.message,'error');}});};
- for(const [selector,method,title,message] of [
-  ['#loadDemo','demoLoad','Load fictional demo data?','This adds fictional people and VIP check-ins to this isolated database.'],
-  ['#removeDemo','demoRemove','Remove demo data?','This permanently removes only demo people and their linked records. Real people are not removed.']
- ]) main.querySelector(selector)?.addEventListener('click',e=>withLoading(e.currentTarget,async()=>{
-  if(!await confirmDialog({title,message,confirmText:method==='demoLoad'?'Load demo data':'Remove demo data'}))return;
-  try{const result=await api[method]();state.demoLoaded=result.loaded;toast(result.message);await renderSettings({main});}catch(err){toast(err.message,'error');}
- }));
  main.querySelector('#backupBtn').onclick=e=>withLoading(e.currentTarget,async()=>{try{await api.backup();toast('Backup downloaded. Keep it private.');}catch(err){toast(err.message,'error');}});
  async function loadUsers(){let users;try{users=await api.users();}catch(err){main.querySelector('#usersList').textContent='Staff accounts could not load. Return to Settings to retry.';toast('Could not load staff accounts.','error');return;}main.querySelector('#usersList').innerHTML=html`<div class="stack">${users.map(u=>html`<div class="row row--between"><div><b>${u.display_name}</b><div class="small muted">${u.username} · ${ROLE_LABELS[u.role_id]||u.role_id}${u.is_active?'':' · Disabled'}</div></div><button class="btn btn--sm" data-user="${u.id}">Edit</button></div>`)}</div>`;main.querySelectorAll('[data-user]').forEach(b=>b.onclick=()=>editUser(users.find(u=>u.id===Number(b.dataset.user)),loadUsers));}
  main.querySelector('#addUser').onclick=()=>editUser(null,loadUsers);await loadUsers();
@@ -45,7 +41,12 @@ async function renderBrowserDemoSettings({main}) {
  <p id="browserDemoCounts" class="small mb-2" role="status" aria-live="polite">Opening this browser's demo database…</p>
  <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn btn--primary" id="loadDemo" disabled>Load / Fill demo data</button><button class="btn" id="removeDemo" disabled>Reset / Remove demo data</button><button class="btn" id="exportDemo" disabled>Export demo JSON</button><button class="btn" id="retryDemo" hidden>Retry opening demo</button><button class="btn" id="clearDemoStorage" hidden>Clear broken demo storage</button></div>
  <div id="browserDemoResult" class="small mt-2" role="status" aria-live="polite"></div></div></div>
- <div class="card mt-2"><div class="card__header"><h2>Leave demo</h2></div><div class="card__body"><p class="small muted mb-2">Returning to the real Admin portal does not remove this browser's fictional data.</p><a class="btn" href="/admin#/settings">Exit demo mode</a></div></div>`;
+ <div class="card mt-2"><div class="card__header"><h2>Leave demo</h2></div><div class="card__body"><p class="small muted mb-2">Returning to the real Admin portal does not remove this browser's fictional data.</p><a class="btn" id="exitBrowserDemo" href="/admin#/settings">Exit demo mode</a></div></div>`;
+ main.querySelector('#exitBrowserDemo')?.addEventListener('click',e=>{
+  if(!api.getPreviewSessionToken())return;
+  e.preventDefault();
+  location.assign(previewHandoffUrl('/admin','/settings'));
+ });
  const counts=main.querySelector('#browserDemoCounts'), resultEl=main.querySelector('#browserDemoResult');
  const load=main.querySelector('#loadDemo'), remove=main.querySelector('#removeDemo'), exportButton=main.querySelector('#exportDemo'), clearStorage=main.querySelector('#clearDemoStorage');
  let busy=false;

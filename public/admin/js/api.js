@@ -1,6 +1,20 @@
 // Live records use the server API; the explicit browser demo uses an isolated local database.
 let csrf=null;
 let previewSessionToken=null; // Kept only in memory for sandboxed non-production previews; never local/session storage.
+if(typeof window!=='undefined'&&window.location?.hash?.startsWith('#preview-session=')){
+ const params=new URLSearchParams(window.location.hash.slice(1));
+ const handoff=params.get('preview-session');
+ if(handoff&&/^[A-Za-z0-9_-]{32,128}$/.test(handoff))previewSessionToken=handoff;
+ const route=params.get('route');
+ const nextHash=route&&route.startsWith('/')?'#'+route:'';
+ window.history?.replaceState?.(null,'',window.location.pathname+window.location.search+nextHash);
+}
+export const previewHandoffUrl=(targetPath,route='')=>{
+ const hash=previewSessionToken
+  ?`#preview-session=${encodeURIComponent(previewSessionToken)}${route?`&route=${encodeURIComponent(route)}`:''}`
+  :(route?`#${route}`:'');
+ return targetPath+hash;
+};
 let stopSync=null;
 export const browserDemoActive=typeof window!=='undefined' && /^\/admin\/demo\/?$/.test(window.location?.pathname || '');
 export const session={get:()=>null,set:()=>{}};
