@@ -22,7 +22,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Test isolated runtime, packaging and request guards
-        run: node --test --test-concurrency=1 tests/browser-demo-build.test.mjs tests/browser-demo-package.test.mjs tests/browser-demo-runtime.test.mjs tests/browser-demo-security.test.mjs tests/demo-network-members.test.mjs
+        run: node --test --test-concurrency=1 tests/browser-demo-build.test.mjs tests/browser-demo-package.test.mjs tests/browser-demo-runtime.test.mjs tests/browser-demo-security.test.mjs tests/browser-demo-worker.test.mjs tests/demo-network-members.test.mjs
       - name: Build a clean local Vercel output (no deploy or database)
         run: node tests/build-vercel-demo-fixture.mjs
       - name: Check generated assets, routing, headers and function

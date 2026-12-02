@@ -17,17 +17,26 @@ test('isolated demo hierarchy, assignments, CRUD, export and reset', { timeout: 
   const bundle = path.join(dir, 'runtime.mjs');
   await build({ stdin: { contents: `
    export { initializeDemo, dispatchDemo } from './frontend/demo/runtime.js';
+   export { runDomain } from './frontend/demo/db.js';
    export { demoOperation } from './src/demo-data.js';
    export { fillDemoNetworkMembers } from './src/demo-network-members.js';
   `, resolveDir: process.cwd(), sourcefile: 'browser-demo-test-entry.js' }, outfile: bundle, bundle: true,
    platform: 'node', format: 'esm', plugins: [browserDemoPlugin({ browser: false })], logLevel: 'silent' });
-  const { initializeDemo, dispatchDemo, demoOperation, fillDemoNetworkMembers } = await import(pathToFileURL(bundle).href);
+  const { initializeDemo, dispatchDemo, runDomain, demoOperation, fillDemoNetworkMembers } = await import(pathToFileURL(bundle).href);
   const call = (method, ...args) => dispatchDemo(method, args);
   db = new PGlite({ parsers: { 20: value => Number(value), 1082: value => value, 1184: value => new Date(value).toISOString() } });
   const setupProgress = [];
   await initializeDemo(db, progress => setupProgress.push(progress));
   assert.ok(setupProgress.length > 1 && setupProgress.at(-1).completed === setupProgress.at(-1).total);
   assert.deepEqual(await call('demoStatus'), { people: 0, networks: 0, cells: 0, loaded: false, enabled: true, can_load: true, reason: null });
+
+  await t.test('domain dispatch rejects inherited or unsupported operations', async () => {
+   for (const method of ['constructor', '__proto__', 'toString', 'snapshot', 'deletePerson']) {
+    await assert.rejects(runDomain(method), error => error.status === 404, method);
+    await assert.rejects(call(method), /not available/, method);
+   }
+   assert.equal((await call('demoStatus')).people, 0);
+  });
 
   let snapshot, maleCell, maleLeaderCell, anotherLeaderCell, leaderId, memberId;
   await t.test('generates the required complete hierarchy and reports progress', async () => {

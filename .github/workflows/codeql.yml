@@ -54,6 +54,30 @@ jobs:
         with:
           category: /language:javascript-typescript
 
+      # Temporary diagnostic: reveal the related route locations for the
+      # existing cookie-parser finding so they can be reviewed precisely.
+      - name: Locate CSRF findings for review
+        if: always()
+        shell: bash
+        run: |
+          node - <<'NODE'
+          const fs = require('fs');
+          const path = '../results';
+          if (!fs.existsSync(path)) process.exit(0);
+          for (const file of fs.readdirSync(path).filter(name => name.endsWith('.sarif'))) {
+            const report = JSON.parse(fs.readFileSync(`${path}/${file}`, 'utf8'));
+            for (const run of report.runs || []) for (const result of run.results || []) {
+              if (result.ruleId !== 'js/missing-token-validation') continue;
+              const locations = (result.relatedLocations || []).map(loc => ({
+                id: loc.id,
+                uri: loc.physicalLocation?.artifactLocation?.uri,
+                line: loc.physicalLocation?.region?.startLine,
+              }));
+              console.log(`::notice title=CodeQL CSRF route review::${JSON.stringify(locations)}`);
+            }
+          }
+          NODE
+
   # ============================================
   # 2. DEPENDENCY VULNERABILITY AUDIT
   # ============================================

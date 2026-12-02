@@ -11,6 +11,10 @@ const parsers = {
  1184: value => new Date(value).toISOString(),
 };
 self.onmessage = event => {
+ // A dedicated worker is addressable only by its creating page. Its standard
+ // MessageEvents have an empty origin; reject any nonempty foreign origin as
+ // well, without confusing worker messages with window.postMessage events.
+ if (event.origin !== '' && event.origin !== self.location.origin) return;
  const { id, kind, userId, method, args } = event.data || {};
  const progress = detail => self.postMessage({ id, progress: detail });
  queue = queue.catch(() => {}).then(async () => {

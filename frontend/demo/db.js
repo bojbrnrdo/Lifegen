@@ -107,12 +107,24 @@ export async function withState(fn, { actor = null, write = false } = {}) {
  }, { write });
 }
 export async function runDomain(method, args = [], actor = null, write = false) {
- if (typeof domain[method] !== 'function') throw httpError(404, 'This operation is not available in the browser demo.');
+ // Select only the supported operations, without invoking a user-controlled
+ // property name (including inherited properties such as constructor).
+ let operation;
+ switch (method) {
+  case 'person': operation = domain.person; break;
+  case 'duplicates': operation = domain.duplicates; break;
+  case 'createPerson': operation = domain.createPerson; break;
+  case 'updatePerson': operation = domain.updatePerson; break;
+  case 'archivePerson': operation = domain.archivePerson; break;
+  case 'restorePerson': operation = domain.restorePerson; break;
+  case 'setPersonStatus': operation = domain.setPersonStatus; break;
+  default: throw httpError(404, 'This operation is not available in the browser demo.');
+ }
  return withState(async ({ data, client }) => {
   if (method === 'archivePerson') {
    data.networks = (await client.query('SELECT id,leader_person_id,is_active FROM networks')).rows;
    data.lifegroups = (await client.query('SELECT id,leader_person_id,is_active FROM lifegroups')).rows;
   }
-  return domain[method](...args);
+  return operation(...args);
  }, { actor, write });
 }
