@@ -4,8 +4,8 @@
     "sha256": "d8c3a962c20f3f696e28860367a5a9499d20dd12b01fbf71c23269bd41a64ffb"
   },
   "/lifegen/backend.js": {
-    "version": "2.4.10",
-    "sha256": "a2e821e1ed13cef08f863c6a377629bd46ddff60d03c1ee3ab90713cc104bd03"
+    "version": "2.4.11",
+    "sha256": "e646ad0df389e3221d078ffe1bc67fcb20a2854e531203e63bfeeff3d709cd2d"
   },
   "/lifegen/calendar.js": {
     "version": "2.3.11",

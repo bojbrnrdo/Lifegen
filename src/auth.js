@@ -105,12 +105,15 @@ export async function requireStaff(req,res,next) {
  try {
   req.actor=await readStaff(req);
   if(!req.actor)throw httpError(401,'Please sign in to the tracker.');
+  // Keep the existing tracker actor and the conventional authenticated user
+  // reference in sync; both represent the same verified staff session.
+  req.user=req.actor;
   await renewStaffSession(req,res,req.actor);
   next();
  }catch(e){next(e);}
 }
 export function requirePermission(actor,permission) {if(!actor?.permissions?.includes(permission))throw httpError(actor?403:401,'Your account is not allowed to do that.');}
-export function checkCsrf(req) {if(!safeEqual(req.get('x-csrf-token'),req.actor?.csrf_token))throw httpError(403,'Session verification failed. Reload the page and try again.');}
+export function checkCsrf(req) {if(req.user!==req.actor||!req.user?.csrf_token||!safeEqual(req.get('x-csrf-token'),req.user.csrf_token))throw httpError(403,'Session verification failed. Reload the page and try again.');}
 async function newSession(client,user) {
  const token=randomToken(),csrf=randomToken();
  await client.query("INSERT INTO staff_sessions(token_hash,user_id,csrf_token,expires_at) VALUES($1,$2,$3,now()+($4::int*interval '1 minute'))",[hashToken(token),user.id,csrf,STAFF_SESSION_TTL_MINUTES]);

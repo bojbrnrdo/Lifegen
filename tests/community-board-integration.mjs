@@ -43,7 +43,7 @@ await new Promise((resolve, reject) => { server.once('listening', resolve); serv
 const base = `http://127.0.0.1:${server.address().port}`;
 
 let pass = 0, fail = 0;
-let session = '', csrf = '';
+let session = '', csrf = '', prayerCookie = '', prayerCsrf = '';
 const ok = (label, actual, expected) => {
   const good = JSON.stringify(actual) === JSON.stringify(expected);
   good ? pass++ : fail++;
@@ -58,6 +58,8 @@ async function call(path, { method = 'GET', body } = {}) {
     headers: {
       ...(session ? { 'X-Lifegen-Preview-Session': session } : {}),
       ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
+      ...(prayerCookie ? { Cookie: prayerCookie } : {}),
+      ...(prayerCsrf ? { 'X-Prayer-CSRF-Token': prayerCsrf } : {}),
       Origin: base,
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     },
@@ -65,7 +67,10 @@ async function call(path, { method = 'GET', body } = {}) {
   });
   let data = null;
   try { data = await res.json(); } catch { data = null; }
-  if (data?.csrf_token) csrf = data.csrf_token;
+  const reactorCookie = res.headers.getSetCookie().find(value => value.startsWith('lg_reactor='));
+  if (reactorCookie) prayerCookie = reactorCookie.split(';', 1)[0];
+  if (path === '/api/public/prayer-session') prayerCsrf = data?.csrf_token || '';
+  else if (data?.csrf_token) csrf = data.csrf_token;
   if (data?.preview_session_token) session = data.preview_session_token;
   return { status: res.status, data };
 }
@@ -147,6 +152,8 @@ try {
   ok('the public wall lists it again', (await publicList()) !== null, true);
 
   section('4. PRAYER REACTIONS TRACK WITH THE POST');
+  ok('the visitor obtains a private prayer session', (await call('/api/public/prayer-session')).status, 200);
+  truthy('the prayer session has a CSRF token and cookie', prayerCsrf && prayerCookie);
   const prayed = await call(`/api/public/posts/${id}/pray`, { method: 'POST', body: {} });
   ok('a visitor can pray for the post', prayed.status, 200);
   ok('the count comes back', prayed.data?.prayer_count, 1);

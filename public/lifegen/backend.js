@@ -5,7 +5,20 @@ window.Lifegen=(()=>{
  const churchNow=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(utcNow()).map(x=>[x.type,x.value]));return new Date(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}`);};
  const getDevice=()=>vipState?.registered?{token:String(vipState.vip.id),name:vipState.vip.name}:null;
  const setDevice=()=>{if(vipState?.registered&&config?.legacy_restore_enabled===true){try{localStorage.removeItem('lifegen_device');}catch{}}};
- async function request(url,body){const headers={};if(body!==undefined)headers['Content-Type']='application/json';if(vipState?.csrf_token)headers['X-CSRF-Token']=vipState.csrf_token;const r=await fetch(url,{method:body===undefined?'GET':'POST',headers,credentials:'same-origin',cache:'no-store',body:body===undefined?undefined:JSON.stringify(body)});let data={};try{data=await r.json();}catch{}if(!r.ok){const e=new Error(data.message||'Could not complete this request.');e.status=r.status;throw e;}return data;}
+ async function request(url,body){
+  const headers={};
+  if(body!==undefined)headers['Content-Type']='application/json';
+  if(vipState?.csrf_token)headers['X-CSRF-Token']=vipState.csrf_token;
+  if(body!==undefined&&/^\/api\/public\/posts\/\d+\/pray$/.test(url)){
+   const session=await request('/api/public/prayer-session');
+   if(!/^[a-f0-9]{64}$/.test(session?.csrf_token||''))throw new Error('Refresh the page before praying.');
+   headers['X-Prayer-CSRF-Token']=session.csrf_token;
+  }
+  const r=await fetch(url,{method:body===undefined?'GET':'POST',headers,credentials:'same-origin',cache:'no-store',body:body===undefined?undefined:JSON.stringify(body)});
+  let data={};try{data=await r.json();}catch{}
+  if(!r.ok){const e=new Error(data.message||'Could not complete this request.');e.status=r.status;throw e;}
+  return data;
+ }
  const refreshVip=async()=>vipState=await request('/api/public/vip');
  const pendingRequestKeys=new Map();
  function createRequestKey(){

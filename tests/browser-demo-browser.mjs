@@ -482,11 +482,40 @@ try {
  await page.reload();
  await page.waitForFunction(() => document.querySelector('#browserDemoCounts')?.textContent.includes('1,036'), null, { timeout: 120_000 });
 
- // A separate visitor's actual public form continues to use the live (here,
- // disposable) database, not the admin's local browser demo.
+ // A separate visitor's public interactions continue to use the live (here,
+ // disposable) database, not the admin's local browser demo. Create one test
+ // prayer only in this temporary database, then exercise the actual UI action.
+ const postResponse = await context.request.post(base + '/api/public/posts', {
+  headers: { Origin: base }, data: { type: 'prayer', content: 'Disposable browser prayer', is_anonymous: true },
+ });
+ assert.equal(postResponse.status(), 201);
+ const postId = (await postResponse.json()).id;
+ const prayerPath = `/api/public/posts/${postId}/pray`;
  const publicPage = await context.newPage();
  const publicErrors = []; publicPage.on('pageerror', error => publicErrors.push(error.stack));
  await publicPage.goto(base + '/#vip');
+ await publicPage.waitForSelector(`.amen-btn[data-amen="${postId}"]`, { timeout: 30_000 });
+ assert.equal((await context.request.post(base + prayerPath, { headers: { Origin: base }, data: {} })).status(), 403, 'prayer requires a session and CSRF token');
+ const prayerSession = await context.request.get(base + '/api/public/prayer-session');
+ assert.equal(prayerSession.status(), 200);
+ assert.match(prayerSession.headers()['cache-control'], /no-store/);
+ const prayerToken = (await prayerSession.json()).csrf_token;
+ const reactor = (await context.cookies(base)).find(cookie => cookie.name === 'lg_reactor');
+ assert.ok(reactor?.httpOnly && reactor.secure);
+ assert.match(prayerToken, /^[a-f0-9]{64}$/); assert.notEqual(prayerToken, reactor.value);
+ assert.equal((await context.request.post(base + prayerPath, { headers: { Origin: base, 'X-Prayer-CSRF-Token': 'wrong' }, data: {} })).status(), 403);
+ assert.equal((await context.request.post(base + prayerPath, { headers: { Origin: 'https://elsewhere.invalid', 'X-Prayer-CSRF-Token': prayerToken }, data: {} })).status(), 403);
+ const [prayed] = await Promise.all([
+  publicPage.waitForResponse(response => new URL(response.url()).pathname === prayerPath && response.request().method() === 'POST', { timeout: 30_000 }),
+  publicPage.click(`.amen-btn[data-amen="${postId}"]`),
+ ]);
+ assert.equal(prayed.status(), 200, await prayed.text());
+ assert.equal(prayed.request().headers()['x-prayer-csrf-token'], prayerToken);
+ assert.equal((await prayed.json()).prayer_count, 1);
+ const repeatedPrayer = await context.request.post(base + prayerPath, { headers: { Origin: base, 'X-Prayer-CSRF-Token': prayerToken }, data: {} });
+ assert.equal((await repeatedPrayer.json()).prayer_count, 1, 'repeated reactions remain idempotent');
+
+ // The real public registration form remains live and separate.
  await publicPage.click('#chooseVip');
  await publicPage.fill('#vip-name', 'Public Test Canary');
  await publicPage.selectOption('#vip-gender', 'male');
@@ -499,6 +528,13 @@ try {
  ]);
  assert.equal(publicResult.status(), 201, await publicResult.text());
  await publicPage.waitForSelector('#reg-success:not([hidden])', { timeout: 30_000 });
+ const vip = await (await context.request.get(base + '/api/public/vip')).json();
+ assert.ok(vip.registered && vip.csrf_token);
+ assert.equal((await context.request.post(base + '/api/public/checkins', { headers: { Origin: base }, data: {} })).status(), 403, 'VIP check-in requires CSRF');
+ assert.equal((await context.request.post(base + '/api/public/checkins', { headers: { Origin: base, 'X-CSRF-Token': 'wrong' }, data: {} })).status(), 403);
+ assert.equal((await context.request.post(base + '/api/public/checkins', { headers: { Origin: 'https://elsewhere.invalid', 'X-CSRF-Token': vip.csrf_token }, data: {} })).status(), 403);
+ const vipCheckin = await context.request.post(base + '/api/public/checkins', { headers: { Origin: base, 'X-CSRF-Token': vip.csrf_token }, data: {} });
+ assert.ok([200, 400].includes(vipCheckin.status()), 'valid VIP CSRF reaches the Sunday check-in rule');
  assert.deepEqual(publicErrors, []);
  await publicPage.close();
  const live = await livePeople();
@@ -544,7 +580,7 @@ try {
  await page.waitForFunction(() => document.querySelector('.demo-mode-banner') && document.body.textContent.includes('sign in'), null, { timeout: 30_000 });
  assert.deepEqual(demoRequests.filter(r => !['/api/browser-demo/session', '/api/browser-demo/authorize', '/api/backup', '/api/public/config'].includes(r.path)), []);
  assert.deepEqual(pageErrors, []);
- console.log(`PASS: ${vercelOutput ? 'local Vercel-output simulation' : 'local app'}, admin/CSRF/origin checks, manual hierarchy and attendance, full fill/repeat, CRUD, export, assignment preservation, public registration, multi-tab locking, reset, mobile and session expiry.`);
+ console.log(`PASS: ${vercelOutput ? 'local Vercel-output simulation' : 'local app'}, admin/VIP/prayer CSRF and origin checks, manual hierarchy and attendance, full fill/repeat, CRUD, export, assignment preservation, public registration, multi-tab locking, reset, mobile and session expiry.`);
 } finally {
  await context?.close(); await browser?.close();
  if (server) await new Promise(resolve => server.close(resolve));

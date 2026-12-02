@@ -60,6 +60,7 @@ const apiFetch = async (input, init = {}) => {
     return jsonResponse(post, 201);
   }
   if (path === '/api/public/posts') return jsonResponse(wallPosts);
+  if (path === '/api/public/prayer-session') return jsonResponse({ csrf_token: 'a'.repeat(64) });
   const pray = path.match(/\/api\/public\/posts\/(\d+)\/pray$/);
   if (pray) {
     const p = wallPosts.find(x => String(x.id) === pray[1]);
