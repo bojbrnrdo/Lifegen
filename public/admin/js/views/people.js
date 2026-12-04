@@ -46,7 +46,8 @@ export async function renderPeople({ main, query }) {
       const rows = await api.people({ ...filters, limit: 2000 });
       if (!rows.length) { toast('Nothing to export.', 'info'); return; }
       const cell = (v) => { const t = v == null ? '' : String(v); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
-      // Sunday attendance is no longer tracked for members, so it is not exported.
+      // Only profile-level attendance is exported; per-Sunday marks stay on the
+      // Attendance page and in the weekly report.
       const head = ['person_code','first_name','last_name','status','contact_number','email','date_registered','date_first_attended'];
       const lines = rows.map((p) => [p.person_code, p.first_name, p.last_name, p.status, p.contact_number, p.email, p.date_registered, p.date_first_attended].map(cell).join(','));
       downloadBlob(new Blob(['\ufeff' + [head.join(','), ...lines].join('\r\n')], { type: 'text/csv;charset=utf-8' }), 'people.csv');

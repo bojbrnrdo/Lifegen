@@ -3,6 +3,7 @@
 import { query } from './db.js';
 import { today } from './domain.js';
 import { vipAttendedSundays, vipLastAttended } from './vip-attendance.js';
+import { attendanceDashboardSummary } from './attendance.js';
 
 const num = (v) => Number(v || 0);
 
@@ -76,10 +77,11 @@ export async function peopleList(params = {}, allowedCellIds = null) {
 
 export async function dashboardRead() {
   const now=today(),monthFrom=`${now.slice(0,7)}-01`,monthTo=`${now.slice(0,7)}-${String(new Date(num(now.slice(0,4)), num(now.slice(5,7)), 0).getDate()).padStart(2,'0')}`;
-  // Sunday attendance is no longer tracked, so the dashboard reports People and
-  // the VIP pipeline. There are no weekly, monthly or "average attendance"
-  // figures to compute any more.
-  const [peopleStats,vips,checks,sundays]=await Promise.all([
+  // The dashboard reports People, the VIP pipeline and (since database/018
+  // restored general Sunday attendance) the latest Sunday's marks plus a short
+  // trend. attendance is null until the migration is applied, and the card
+  // hides itself then.
+  const [peopleStats,vips,checks,sundays,attendance]=await Promise.all([
     query(`SELECT count(*)::int AS total,
         count(*) FILTER(WHERE status<>'inactive')::int AS active,
         count(*) FILTER(WHERE status='inactive')::int AS inactive,
@@ -97,12 +99,15 @@ export async function dashboardRead() {
       FROM vip_registrations`),
     query(`SELECT count(*)::int AS pending_checkins FROM vip_checkins WHERE status='pending'`),
     query(`SELECT count(DISTINCT c.date_key)::int AS sundays FROM vip_checkins c WHERE c.status='valid'`),
+    // Never let a missing attendance table break the whole dashboard.
+    attendanceDashboardSummary().catch(() => null),
   ]);
   const row=peopleStats.rows[0]||{},vipRow=vips.rows[0]||{};
   return {
     today:now,
     people:{total:num(row.total),active:num(row.active),inactive:num(row.inactive),first_timers:num(row.first_timers),members:num(row.members),registered_this_month:num(row.registered_this_month)},
     vip:{total:num(vipRow.total),pending:num(vipRow.pending),pending_checkins:num(checks.rows[0]?.pending_checkins),sundays_recorded:num(sundays.rows[0]?.sundays)},
+    attendance:attendance||null,
     demo_loaded:Boolean(vipRow.demo_loaded),pending_registrations:num(vipRow.pending),pending_checkins:num(checks.rows[0]?.pending_checkins),latest_vips:vipRow.latest_vips||[],
   };
 }

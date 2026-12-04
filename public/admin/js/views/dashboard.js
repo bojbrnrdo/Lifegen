@@ -3,12 +3,14 @@ import { state, can } from '../app.js';
 import { html, icon, fmtDate, fmtNum } from '../ui.js';
 
 /**
- * Compact dashboard: People and the VIP pipeline.
+ * Compact dashboard: People, Sunday attendance and the VIP pipeline.
  *
- * Sunday attendance is no longer tracked for regular members — that decision
- * belongs to the Cell Leader — so there is no attendance trend, no weekly
- * average and no per-Sunday table. The only attendance is a VIP check-in, and
- * that lives on the Registration screen.
+ * General Sunday attendance was restored (database/018): the Attendance card
+ * shows the latest Sunday's marks plus a short trend and links to the roster.
+ * VIP check-ins remain the VIP portal's source (gift tracker, streaks) and are
+ * verified on the Registration screen; validated ones also appear on the
+ * attendance roster automatically. Cell Leaders still track member continuity
+ * per Cell meeting in the Lifegroup Tracker.
  */
 export async function renderDashboard({ main }) {
   const d = await api.dashboard();
@@ -44,6 +46,24 @@ export async function renderDashboard({ main }) {
       </div>
     </div>
 
+    ${d.attendance ? html`<div class="card mb-2 dashboard-panel">
+      <div class="card__header"><div><h2>Sunday attendance</h2></div>${can('people:view') ? html`<a class="small" href="#/attendance">Open Attendance ${icon('chevR', 13)}</a>` : ''}</div>
+      <div class="card__body">
+        ${d.attendance.last_sunday ? html`
+          <div class="kpi-row" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">
+            <div class="kpi kpi--green"><b>${fmtNum(d.attendance.last_sunday.present)}</b><span>Present · ${fmtDate(d.attendance.last_sunday.date)}</span></div>
+            <div class="kpi"><b>${fmtNum(d.attendance.last_sunday.first_timers)}</b><span>First timers</span></div>
+            <div class="kpi"><b>${fmtNum(d.attendance.last_sunday.returning)}</b><span>Returning</span></div>
+            <div class="kpi ${d.attendance.sundays.some((w) => !w.marked) ? 'kpi--teal' : ''}"><b>${fmtNum(d.attendance.sundays.filter((w) => !w.marked).length)}</b><span>Sundays without marks</span></div>
+          </div>
+          <div class="att-trend" aria-hidden="true">
+            ${(() => { const max = Math.max(1, ...d.attendance.sundays.map((w) => w.present)); return d.attendance.sundays.map((w, i) => html`<span class="${i === d.attendance.sundays.length - 1 ? 'is-last' : ''}" style="height:${Math.max(10, Math.round((w.present / max) * 100))}%" title="${fmtDate(w.date)}: ${w.present} present"><b>${fmtDate(w.date).slice(0, 6)}</b></span>`); })()}
+          </div>
+          <p class="small muted mt-2">Latest Sundays, oldest to newest. Mark the roster on the Attendance page.</p>
+        ` : html`<p class="small muted">No Sunday has been marked yet. <a href="#/attendance">Open the Attendance page</a> to record your first Sunday.</p>`}
+      </div>
+    </div>` : ''}
+
     <div class="card mb-2 dashboard-panel">
       <div class="card__header"><div><h2>VIP pipeline</h2></div>${can('registrations:manage') && !state.standalone ? html`<a class="small" href="#/registrations">Open Registration ${icon('chevR', 13)}</a>` : ''}</div>
       <div class="card__body">
@@ -53,7 +73,7 @@ export async function renderDashboard({ main }) {
           <div class="kpi ${d.vip?.pending_checkins ? 'kpi--green' : ''}"><b>${fmtNum(d.vip?.pending_checkins)}</b><span>Check-ins to verify</span></div>
           <div class="kpi"><b>${fmtNum(d.vip?.sundays_recorded)}</b><span>Sundays with check-ins</span></div>
         </div>
-        <p class="small muted mt-1">Attendance is recorded for VIPs and first timers only. Members are tracked by their Cell Leader at each Cell meeting.</p>
+        <p class="small muted mt-1">VIP check-ins are verified at the service and feed the gift tracker and streaks; validated ones also mark the roster on the Attendance page. Cell Leaders still track member continuity at each Cell meeting.</p>
       </div>
     </div>
   `;

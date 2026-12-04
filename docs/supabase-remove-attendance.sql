@@ -2,6 +2,13 @@
 -- LIFEGEN · Remove general Sunday attendance (VIP + first-timer check-in stays)
 -- ============================================================================
 --
+-- ⚠ SUPERSEDED — DO NOT RUN ANYMORE. ⚠
+--   General Sunday attendance was restored by database/018_restore_attendance.sql
+--   at the church's request. This script drops the services/records/audit tables
+--   (the live attendance history) and removes the Attendance page's data layer.
+--   It is kept only as a record of the 2026 retirement. If this was ever run,
+--   applying 018 recreates the tables and mirrors VIP check-ins back into them.
+--
 -- Run this by hand in the Supabase SQL Editor ONLY IF you want to drop the old
 -- attendance tables yourself. It is the same end state as
 -- database/017_vip_only_attendance.sql.

@@ -8,6 +8,7 @@ import { renderLogin, renderSetup } from './views/auth.js';
 import { renderPrivacy, renderPublicPrivacy } from './views/privacy.js';
 import { renderDashboard } from './views/dashboard.js';
 import { renderPeople } from './views/people.js';
+import { renderAttendance } from './views/attendance.js';
 import { renderPersonForm } from './views/personForm.js';
 import { renderPerson } from './views/person.js';
 import { renderLifegroups, renderLifegroup, renderNetwork } from './views/lifegroups.js';
@@ -53,6 +54,7 @@ const routes = [
   { path: /^\/people\/new$/, view: (c) => renderPersonForm(c, null), nav: 'people', perm: 'people:write' },
   { path: /^\/people\/(\d+)$/, view: (c, m) => renderPerson(c, m[1]), nav: 'people', perm: 'people:view' },
   { path: /^\/people\/(\d+)\/edit$/, view: (c, m) => renderPersonForm(c, m[1]), nav: 'people', perm: 'people:write' },
+  { path: /^\/attendance$/, view: renderAttendance, nav: 'attendance', perm: 'people:view' },
   { path: /^\/lifegroups$/, view: renderLifegroups, nav: 'lifegroups', perm: 'lifegroups:view' },
   { path: /^\/lifegroups\/(\d+)$/, view: (c, m) => renderLifegroup(c, m[1]), nav: 'lifegroups', perm: 'lifegroups:view' },
   { path: /^\/networks\/(\d+)$/, view: (c, m) => renderNetwork(c, m[1]), nav: 'lifegroups', perm: 'lifegroups:view' },
@@ -181,6 +183,7 @@ function renderShell() {
         <div class="nav__group">Workspace</div>
         ${navLink('#/dashboard', 'dashboard', 'Dashboard', 'chart')}
         ${can('people:view') ? navLink('#/people', 'people', 'People', 'people') : ''}
+        ${can('people:view') ? navLink('#/attendance', 'attendance', 'Attendance', 'check') : ''}
         ${can('lifegroups:view') ? navLink('#/lifegroups', 'lifegroups', 'Lifegroups', 'group') : ''}
         ${can('registrations:manage') && !state.standalone ? navLink('#/registrations', 'registrations', 'Registration', 'qr') : ''}
         ${!state.browserDemo ? navLink('#/calendar', 'calendar', 'Calendar', 'calendar') : ''}

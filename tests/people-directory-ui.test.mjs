@@ -28,12 +28,14 @@ test('People search, pagination and empty states remain available',()=>{
  assert.match(people,/can\('people:write'\)/);
 });
 
-test('People profile shows details without the removed attendance section',()=>{
+test('People profile shows details plus the restored attendance section',()=>{
  assert.match(profile,/id="personDetails"/);
- // Sunday attendance was removed from the profile along with the attendance
- // feature, so there is no attendance section or section tab strip to render.
- assert.doesNotMatch(profile,/id="personAttendance"/);
- assert.doesNotMatch(profile,/Attendance history/);
+ // General Sunday attendance was restored (database/018): the profile carries
+ // an attendance card merging roster marks with validated VIP check-ins. It
+ // still has no section tab strip — the card simply renders below the details.
+ assert.match(profile,/id="personAttendance"/);
+ assert.match(profile,/Attendance history/);
+ assert.match(profile,/api\.personAttendance/);
  assert.doesNotMatch(profile,/aria-label="Profile sections"/);
  assert.match(css,/\.people-directory__tabs/);
 });

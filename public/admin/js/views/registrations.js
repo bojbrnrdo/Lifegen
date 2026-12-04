@@ -111,8 +111,9 @@ async function openVip(id,reload){
  modal.querySelector('#issueRecovery').onclick=e=>withLoading(e.currentTarget,async()=>{try{const result=await api.recoverRegistration(id),box=modal.querySelector('#newRecovery');box.hidden=false;box.textContent=`Give this code privately to the VIP: ${result.recovery_code}. Any previous recovery code no longer works.`;}catch(err){toast(err.message,'error');}});
 }
 /** The printed Sunday check-in QR. VIPs scan it to submit today's attendance,
- *  which staff then verify on this screen. It used to be printed from the
- *  Attendance page; that page is gone, so it lives with the VIPs it serves. */
+ *  which staff then verify on this screen. It lives with the VIPs it serves;
+ *  the restored Attendance page (#/attendance) links here, and every validated
+ *  check-in also marks the general Sunday roster (source='vip'). */
 export async function renderServiceQr({main}){
  const options=sundayOptions();
  const selected=options[0];

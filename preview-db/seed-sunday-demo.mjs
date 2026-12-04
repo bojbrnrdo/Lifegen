@@ -45,8 +45,12 @@ await c.connect();
 await c.query('BEGIN');
 const nextId = async (entity) => (await c.query('UPDATE id_counters SET last_id=last_id+1 WHERE entity=$1 RETURNING last_id', [entity])).rows[0].last_id;
 
-// A Sunday is a calendar fact now that the services table is gone; nothing has
-// to be created here before VIP registrations can be attributed to it.
+// The attendance page lists Sundays from the services table. Create this one so
+// the restored Attendance page (#/attendance) has a row to work with on the demo;
+// `ensureService` on the server would also create it on the first mark.
+await c.query(`INSERT INTO services(id,service_date,service_type,created_at)
+  VALUES($1,$2::date,'lifegen',now()) ON CONFLICT (service_date) DO NOTHING`,
+  [await nextId('services'), SUNDAY]);
 
 // A 2-hour board window so the demo does not hand back to the countdown mid-service.
 await c.query(`INSERT INTO settings(key,value) VALUES('vip_announce_minutes', to_jsonb($1::int))

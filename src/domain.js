@@ -37,9 +37,9 @@ const round1 = (n) => Math.round(n * 10) / 10;
 // ---------------------------------------------------------------------------
 // People
 // ---------------------------------------------------------------------------
-// Attendance is tracked only for VIPs and first timers, and the check-in is the
-// record. There is no general Sunday roster any more, so "attended" means a
-// validated vip_checkins row. See src/vip-attendance.js for the SQL definition.
+// VIP promotion is measured against the VIP record, not the general roster: a
+// validated vip_checkins row is what counts here. See src/vip-attendance.js for
+// the SQL definition and src/attendance.js for the general Sunday roster.
 function attendedSundaysOf(personId) {
   const d = load();
   const regs = new Set((d.vip_registrations || []).filter((r) => Number(r.person_id) === Number(personId)).map((r) => Number(r.id)));
@@ -186,7 +186,7 @@ export const domain = {
   person: async_((id) => {
     const p = findPerson(id); if (!p) throw httpError(404, 'Person not found.');
     const d = load();
-    // Attendance history exists only for VIPs: one entry per validated check-in.
+    // Promotion-relevant history: one entry per validated VIP check-in.
     const regs = new Set((d.vip_registrations || []).filter((r) => Number(r.person_id) === p.id).map((r) => Number(r.id)));
     const history = (d.vip_checkins || []).filter((c) => regs.has(Number(c.registration_id)) && c.status === 'valid')
       .map((c) => ({ id: c.id, date_key: c.date_key, service_date: c.date_key, status: 'present', classification: null, recorded_at: c.validated_at || c.created_at, recorded_by: null }))
