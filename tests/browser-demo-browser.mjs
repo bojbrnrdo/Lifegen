@@ -516,15 +516,19 @@ try {
  assert.equal((await repeatedPrayer.json()).prayer_count, 1, 'repeated reactions remain idempotent');
 
  // The real public registration form remains live and separate.
- await publicPage.click('#chooseVip');
- await publicPage.fill('#vip-name', 'Public Test Canary');
- await publicPage.selectOption('#vip-gender', 'male');
- await publicPage.fill('#vip-birthdate', '2006-01-01');
- await publicPage.fill('#vip-school', 'Test School'); await publicPage.fill('#vip-inviter', 'Test Inviter');
- await publicPage.check('#vip-consent');
+ await publicPage.click('#startRegistration');
+ await publicPage.fill('#rg-name', 'Public Test Canary');
+ await publicPage.selectOption('#rg-gender', 'male');
+ await publicPage.fill('#rg-birthdate', '2006-01-01');
+ await publicPage.fill('#rg-school', 'Test School');
+ await publicPage.check('input[name="rg-attendee-type"][value="vip"]');
+ await publicPage.click('#rgNext1');
+ await publicPage.fill('#rg-vip-inviter', 'Test Inviter');
+ await publicPage.click('#rgNextWelfare');
+ await publicPage.check('#rg-consent');
  const [publicResult] = await Promise.all([
   publicPage.waitForResponse(response => new URL(response.url()).pathname === '/api/public/registrations' && response.request().method() === 'POST', { timeout: 30_000 }),
-  publicPage.click('#vip-signup-form button[type=submit]'),
+  publicPage.click('#rgSubmit'),
  ]);
  assert.equal(publicResult.status(), 201, await publicResult.text());
  await publicPage.waitForSelector('#reg-success:not([hidden])', { timeout: 30_000 });
