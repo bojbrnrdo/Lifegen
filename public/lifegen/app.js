@@ -520,33 +520,6 @@ function syncVipDashboardState() {
     // reset the registration chooser here: doing so hides an in-progress VIP or
     // regular registration form every time the existing VIP session is polled.
 }
-function validateVipForm() {
-    const nameInput = $("vip-name"),
-        genderInput = $("vip-gender"),
-        birthdateInput = $("vip-birthdate"),
-        schoolInput = $("vip-school"),
-        inviterInput = $("vip-inviter"),
-        contactInput = $("vip-contact");
-    [nameInput, genderInput, birthdateInput, schoolInput, inviterInput, contactInput].forEach(clearFieldError);
-    let firstInvalid = null;
-    const fail = (input, msg) => {
-            setFieldError(input, msg), firstInvalid || (firstInvalid = input)
-        },
-        name = nameInput.value.trim();
-    name.length < 2 && fail(nameInput, "Please enter your full name (at least 2 characters).");
-    const birthdate = birthdateInput.value.trim(),
-        age = birthdate ? ageFromIso(birthdate) : NaN;
-    (!birthdate || !Number.isInteger(age) || age < 1 || age > 120) && fail(birthdateInput, "Please enter your birthday."), !genderInput.value && fail(genderInput, "Please choose your gender."), schoolInput.value.trim().length < 2 && fail(schoolInput, "Please enter your school or institution."), inviterInput.value.trim().length < 2 && fail(inviterInput, "Please tell us who invited you.");
-    const contact = contactInput.value.trim();
-    return contact && !/^[0-9+\-() ]{7,20}$/.test(contact) && fail(contactInput, "Please enter a valid contact number, or leave this blank."), firstInvalid ? (firstInvalid.focus(), toast("Please check the highlighted fields.", "alert-triangle"), null) : {
-        name: name,
-        gender: genderInput.value,
-        birthdate: birthdate,
-        school: schoolInput.value.trim(),
-        inviter: inviterInput.value.trim(),
-        contact: contact || null
-    }
-}
 function getSundaysInMonth(year, month) {
     const sundays = [],
         date = new Date(year, month, 1);
@@ -619,25 +592,7 @@ function updatePrizeProgress(current, total) {
         remaining = total - current;
     current >= total ? (progressText.textContent = "Congratulations! You've earned the monthly prize!", bar.style.width = "100%", bar.textContent = "100%") : (progressText.textContent = "Attend " + remaining + " more Sunday" + (1 !== remaining ? "s" : "") + " to win the prize!", bar.style.width = percentage + "%", bar.textContent = percentage > 0 ? percentage + "%" : "")
 }
-$("vip-signup-form").addEventListener("submit", async e => {
-    e.preventDefault();
-    const data = validateVipForm();
-    if (!data) return;
-    const reg = {
-            full_name: data.name,
-            gender: data.gender,
-            birthdate: data.birthdate,
-            school: data.school,
-            inviter: data.inviter,
-            contact: data.contact
-        };
-    try {
-        await DB.addRegistration(reg)
-    } catch (err) {
-        return void toast("Registration failed: " + err.message, "alert-triangle")
-    }
-    toast("Welcome to LIFEGEN, " + data.name + "! Your registration has been recorded.", "sparkles"), e.target.reset(), showVipRegistrationSuccess()
-}), $("checkin-btn").addEventListener("click", async () => {
+$("checkin-btn").addEventListener("click", async () => {
     if (!isTodaySunday()) return void toast("Attendance check-in is only available on Sundays.", "alert-triangle");
     const device = getDevice();
     if (!device || !device.token) return toast("Please register as a VIP first.", "alert-triangle"), void syncVipDashboardState();
@@ -909,13 +864,13 @@ function ageFromIso(iso) {
 }
 
 const GENDER_LABELS = { male: "Male", female: "Female", other: "Other", prefer_not_to_say: "Prefer not to say" };
+const attendeeType = () => document.querySelector('input[name="rg-attendee-type"]:checked')?.value;
 let regStepNow = 1,
     regLeaders = [],
     regSubmitting = false;
 
 function showRegPanels(which) {
     $("reg-choice").hidden = which !== "choice";
-    $("vip-signup-form-container").hidden = which !== "vip";
     $("regular-registration").hidden = which !== "regular";
     $("reg-success").hidden = which !== "success";
     $("vip-attendance-dashboard").hidden = which !== "dash";
@@ -967,7 +922,12 @@ function goRegStep(step) {
         if (current) li.setAttribute("aria-current", "step");
         else li.removeAttribute("aria-current");
     });
-    if (step === 2) loadRegLeaders();
+    if (step === 2) {
+        const vip = attendeeType() === "vip";
+        $("rgVipDetails").hidden = !vip;
+        $("rgRegularDetails").hidden = vip;
+        if (!vip) loadRegLeaders();
+    }
     if (step === 3) renderRegReview();
     $("regular-registration").scrollIntoView({ behavior: REDUCED_MOTION ? "auto" : "smooth", block: "start" });
     const activePanel = qsa("#regular-registration .reg-step").find((panel) => Number(panel.dataset.step) === step);
@@ -980,7 +940,8 @@ function validateRegStep1() {
     let first = null;
     const fail = (el, msg) => { setFieldError(el, msg); first || (first = el); };
     name.value.trim().length < 2 && fail(name, "Please enter your full name.");
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim()) && fail(email, "Please enter a valid email address.");
+    if (!attendeeType()) { toast("Please select your attendee type.", "alert-triangle"); document.querySelector('input[name="rg-attendee-type"]').focus(); return false; }
+    if (attendeeType() === "regular" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim())) fail(email, "Please enter a valid email address.");
     const bd = birth.value.trim(), age = bd ? ageFromIso(bd) : NaN;
     (!bd || !Number.isInteger(age) || age < 1 || age > 120) && fail(birth, "Please enter your birthday."), !gender.value && fail(gender, "Please choose your gender."), !school.value.trim() && fail(school, "Please enter your school.");
     if (first) { first.focus(); toast("Please check the highlighted fields.", "alert-triangle"); return false; }
@@ -988,6 +949,13 @@ function validateRegStep1() {
 }
 
 function validateRegStep2() {
+    if (attendeeType() === "vip") {
+        const inviter = $("rg-vip-inviter"), contact = $("rg-vip-contact");
+        [inviter, contact].forEach(clearFieldError);
+        if (inviter.value.trim().length < 2) { setFieldError(inviter, "Please tell us who invited you."); inviter.focus(); return false; }
+        if (contact.value.trim() && !/^[0-9+\-() ]{7,20}$/.test(contact.value.trim())) { setFieldError(contact, "Please enter a valid contact number."); contact.focus(); return false; }
+        return true;
+    }
     const ministry = $("rg-ministry"), leader = $("rg-leader"), manual = $("rg-manual"), wrap = $("rgManualWrap");
     [ministry, leader, manual].forEach(clearFieldError);
     let first = null;
@@ -1061,6 +1029,7 @@ function renderRegReview() {
         row("Age", Number.isInteger(age) ? String(age) : "") + row("Sex", GENDER_LABELS[$("rg-gender").value] || "") + row("School", $("rg-school").value) +
         "<h4>Ministry &amp; Leaders</h4>" + row("Ministry", $("rg-ministry").value) + row("Invited by", $("rg-inviter").value) +
         row("Cell Leader’s Name", leaderText) + row("Lifegroup", groupText) + row("Network leader", netText) + row("Open Cell", cellText);
+    if (attendeeType() === "vip") html = "<h4>VIP First-time visitor</h4>" + row("Full name", $("rg-name").value) + row("Birthday", $("rg-birthdate").value) + row("Gender", GENDER_LABELS[$("rg-gender").value]) + row("School", $("rg-school").value) + row("Invited by", $("rg-vip-inviter").value) + row("Contact", $("rg-vip-contact").value);
     $("rgReview").innerHTML = html;
 }
 
@@ -1071,9 +1040,7 @@ const REG_REVIEW_NOTES = {
     lifegroup_full: "That Lifegroup is currently full. Your registration is saved, and our team will review your Lifegroup assignment."
 };
 
-$("chooseVip").addEventListener("click", () => { showRegPanels("vip"); $("vip-name").focus({ preventScroll: true }); });
-$("chooseRegular").addEventListener("click", () => { showRegPanels("regular"); goRegStep(1); });
-$("vipBack").addEventListener("click", () => showRegPanels("choice"));
+$("startRegistration").addEventListener("click", () => { showRegPanels("regular"); goRegStep(1); });
 $("regBackChoice").addEventListener("click", () => showRegPanels("choice"));
 
 $("regular-form").addEventListener("submit", (e) => {
@@ -1103,6 +1070,7 @@ $("rgManualToggle").addEventListener("click", () => {
 $("rgSubmit").addEventListener("click", async () => {
     if (regSubmitting) return;
     if (!$("rg-consent").checked) { toast("Please read and agree to the privacy notice.", "alert-triangle"); $("rg-consent").focus(); return; }
+    if (!validateRegStep1()) { goRegStep(1); return; }
     if (!validateRegStep2()) {
         goRegStep(2);
         qsa('#regular-registration .reg-step[data-step="2"] [aria-invalid="true"]').at(0)?.focus({ preventScroll: true });
@@ -1126,6 +1094,12 @@ $("rgSubmit").addEventListener("click", async () => {
     regSubmitting = true;
     submitButton.setAttribute("aria-busy", "true");
     try {
+        if (attendeeType() === "vip") {
+            await DB.addRegistration({full_name:payload.full_name, gender:payload.gender, birthdate:payload.birthdate, school:payload.school, inviter:$("rg-vip-inviter").value.trim(), contact:$("rg-vip-contact").value.trim() || null});
+            $("regular-form").reset();
+            showVipRegistrationSuccess();
+            return;
+        }
         const r = await DB.addRegularRegistration(payload);
         let note = r && r.review && r.review.needed ? (REG_REVIEW_NOTES[r.review.reason] || "Part of your registration is waiting for admin review.") : "";
 
