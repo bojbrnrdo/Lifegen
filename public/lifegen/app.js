@@ -993,8 +993,7 @@ function validateRegStep2() {
     let first = null;
     const fail = (el, msg) => { setFieldError(el, msg); first || (first = el); };
     !ministry.value && fail(ministry, "Please choose a ministry.");
-    if (!wrap.hidden) manual.value.trim().length < 2 && fail(manual, "Please type your Cell Leader's name.");
-    else if (!leader.value) fail(leader, "Please choose a Cell Leader or type their name.");
+    if (!wrap.hidden && manual.value.trim() && manual.value.trim().length < 2) fail(manual, "Please enter at least two characters or leave it blank.");
     if (first) { first.focus(); toast("Please check the highlighted fields.", "alert-triangle"); return false; }
     return true;
 }
@@ -1054,7 +1053,7 @@ function renderRegReview() {
         row = (label, value) => '<div class="reg-review__row"><span>' + esc(label) + "</span><b>" + esc(value || "—") + "</b></div>",
         age = ageFromIso($("rg-birthdate").value);
     const leaderText = manualOpen ? (manualName || "—") : leader ? leader.leader_name : "—";
-    const groupText = manualOpen ? "To be checked and reviewed by our team" : leader?.lifegroup_name || "—";
+    const groupText = manualOpen || !leader ? "To be checked and reviewed by our team" : leader.lifegroup_name || "—";
     const netText = manualOpen ? "—" : leader?.network_leader_name || "No network leader yet — N/A";
     const cellText = manualOpen ? "—" : leader?.lifegroup_name || "No open cell configured yet";
     let html = "<h4>Basic Information</h4>" +
@@ -1120,7 +1119,7 @@ $("rgSubmit").addEventListener("click", async () => {
         ministry: $("rg-ministry").value,
         invited_by: $("rg-inviter").value.trim() || null,
         leader_person_id: !manualOpen && leader ? leader.leader_person_id : null,
-        leader_name_manual: manualOpen ? $("rg-manual").value.trim() : null,
+        leader_name_manual: manualOpen ? $("rg-manual").value.trim() || null : null,
     };
     const submitError = $("rgSubmitError"), submitButton = $("rgSubmit");
     submitError.hidden = true;
