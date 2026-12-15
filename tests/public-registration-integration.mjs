@@ -8,10 +8,10 @@
 import pg from 'pg';
 
 const BASE = process.env.LIFEGEN_INTEGRATION_BASE_URL || 'http://127.0.0.1:3000';
-const DB = process.env.LIFEGEN_INTEGRATION_DATABASE_URL || process.env.LIFEGEN_DATABASE_URL;
-if (!DB) {
-  console.error('Set LIFEGEN_INTEGRATION_DATABASE_URL to run this test.');
-  process.exit(2);
+const DB = process.env.LIFEGEN_INTEGRATION_DATABASE_URL;
+const localHosts = new Set(['localhost','127.0.0.1','::1','[::1]']);
+if (!DB || !localHosts.has(new URL(DB).hostname) || !localHosts.has(new URL(BASE).hostname)) {
+  throw new Error('Registration integration requires a disposable local database and local web server.');
 }
 
 const MARK = 'TEST-REG-';
