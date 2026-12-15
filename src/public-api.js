@@ -229,6 +229,11 @@ publicRouter.post('/registrations',async(req,res)=>{
  const result=await withState(async({data,client})=>{
   const duplicate=(await client.query('SELECT * FROM vip_registrations WHERE idempotency_key=$1',[key])).rows[0];
   if(duplicate){const session=await startVipSession(client,duplicate.id);return {vip:vipShape(duplicate),session,already_registered:true};}
+  // Never grant a VIP session on the basis of public identity details. A
+  // possible existing identity must be recovered or reviewed by staff.
+  if(birthdate && data.people.some(p=>normalizeName(p.full_name||[p.first_name,p.last_name].filter(Boolean).join(' '))===normalizeName(name)&&String(p.birthdate||'').slice(0,10)===birthdate)){
+   throw httpError(409,'We could not safely create a new registration. If you already registered, recover your VIP portal or ask a LIFEGEN leader for help.');
+  }
   const parts=name.split(' ');const p=await domain.createPerson({first_name:parts.shift(),last_name:parts.join(' '),full_name:name,age,...(birthdate?{birthdate}:{}),...(gender?{sex:gender}:{}),school,inviter,contact_number:contact,status:'first_timer',registration_source:'vip',privacy_consent:true});
   const record=data.people.find(row=>Number(row.id)===Number(p.id));
   if(record)record.extras={...(record.extras||{}),discipleship_classification:'vip'};
@@ -387,6 +392,12 @@ publicRouter.post('/registrations/regular',async(req,res)=>{
    const conflict={ok:false,error:'We could not safely match this email to one LIFEGEN profile. Please contact a LIFEGEN leader so the team can review the existing records.'};
    await client.query('INSERT INTO public.public_registration_requests(request_hash,person_id,response) VALUES($1,NULL,$2::jsonb)',[requestHash,JSON.stringify(conflict)]);
    return conflict;
+  }
+  const identityMatches=data.people.filter(p=>normalizeName(p.full_name||[p.first_name,p.last_name].filter(Boolean).join(' '))===normalizeName(name)&&String(p.birthdate||'').slice(0,10)===birthdate);
+  // Do not merge an unauthenticated registration into a different or archived
+  // identity. Staff must reconcile a possible cross-registration duplicate.
+  if(identityMatches.some(p=>!emailMatches.some(e=>String(e.id)===String(p.id))) || (emailMatches.length===1 && (normalizeName(emailMatches[0].full_name||[emailMatches[0].first_name,emailMatches[0].last_name].filter(Boolean).join(' '))!==normalizeName(name) || (emailMatches[0].birthdate && String(emailMatches[0].birthdate).slice(0,10)!==birthdate)))){
+   throw httpError(409,'We could not safely match your registration. Please ask a LIFEGEN leader to review your existing profile.');
   }
   const existing=emailMatches[0]||null;
   let person,created=false;
