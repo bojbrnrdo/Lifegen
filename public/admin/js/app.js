@@ -32,13 +32,7 @@ export const state = {
 };
 export const can = (perm) => Boolean(state.user?.permissions?.includes(perm)) && !(state.user?.person_id && state.user.role_id!=='admin' && ['people:write','people:delete','lifegroups:manage'].includes(perm));
 const isYouthWelfareRole = role => ['youth_welfare_admin','youth_welfare_staff','youth_welfare_viewer'].includes(role);
-const shouldOpenYouthWelfare = user => Boolean(user && (
-  isYouthWelfareRole(user.role_id) ||
-  // Shared LIFEGEN accounts may receive an active Youth Welfare assignment
-  // without changing their primary staff role. Keep primary admins in Admin.
-  (user.role_id !== 'admin' && isYouthWelfareRole(user.youth_welfare_role) &&
-   user.permissions?.includes('youth_welfare:view'))
-));
+const shouldOpenYouthWelfare = user => Boolean(user && isYouthWelfareRole(user.role_id));
 const youthWelfareUrl = preview => {
   const token = preview ? api.getPreviewSessionToken() : null;
   return '/youth-welfare' + (token ? `#preview-session=${encodeURIComponent(token)}` : '');

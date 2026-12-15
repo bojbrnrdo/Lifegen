@@ -9,7 +9,6 @@ import { currentInstant } from './service-cycle.js';
 import { vipAnnouncement, vipsForService, readCycle, persistCycleWindow, streamAnnouncementChanges, attributeServiceDate, isSundayKey as isSundayServiceDate } from './vip-announcement.js';
 import { readDesignBytes } from './vip-designs.js';
 import { handleLifegroupMethod, effectiveGroupCapacity } from './lifegroups.js';
-import { normalizeYouthWelfareAnswers, YOUTH_WELFARE_CONSENT_VERSION } from './youth-welfare-form.js';
 // ---------------------------------------------------------------------------
 // Public registration (VIP first-timer + regular attendee)
 // ---------------------------------------------------------------------------
@@ -343,7 +342,6 @@ publicRouter.post('/registrations/regular',async(req,res)=>{
  const b=req.body||{};
  if(b.website)throw httpError(400,'Please leave the website field empty.');
   if(b.privacy_consent!==true)throw httpError(400,'Please read and agree to the privacy notice.');
-  const youthWelfareAnswers=normalizeYouthWelfareAnswers(b.youth_welfare);
   const name=String(b.full_name||'').trim().replace(/\s+/g,' '),email=String(b.email||'').trim().toLowerCase(),birthdate=String(b.birthdate||'').trim(),gender=String(b.gender||'').trim(),school=String(b.school||'').trim();
   const ministry=String(b.ministry||'').trim(),invitedBy=String(b.invited_by||'').trim()||null,manualName=String(b.leader_name_manual||'').trim()||null;
  const rawLeader=b.leader_person_id==null||b.leader_person_id===''?null:Number(b.leader_person_id);
@@ -377,7 +375,7 @@ publicRouter.post('/registrations/regular',async(req,res)=>{
    leader=candidates.find((c)=>normalizeName(c.leader_name)===normalizeName(manualName))||null;
    if(!leader)review={needed:true,reason:'manual_leader_unmatched',manual_leader_name:manualName};
   } else {
-   throw httpError(400,'Choose or enter your Cell Leader’s name.');
+   review={needed:true,reason:'no_leader_selected'};
   }
 
   // ---- the person: reuse only one exact email match; ambiguous matches are
@@ -410,43 +408,6 @@ publicRouter.post('/registrations/regular',async(req,res)=>{
    if(queued)await upsertRows(client,'people',[queued]);
   }
 
-  // ---- save Youth Welfare answers separately from People and Tracker data ----
-  // Private family/contact fields are never copied onto the broadly used People row.
-  const welfareAnswers={
-   ...youthWelfareAnswers,
-   cell_leader_person_id:leader?Number(leader.leader_person_id):null,
-   cell_leader_manual_name:leader?null:manualName,
-   welfare_consent_version:YOUTH_WELFARE_CONSENT_VERSION,
-  };
-  const existingWelfare=(await client.query('SELECT person_id FROM public.youth_welfare_records WHERE person_id=$1 FOR UPDATE',[person.id])).rows[0];
-  let welfareSubmission='saved',welfareUpdateId=null;
-  if(existingWelfare){
-   const update=(await client.query(`
-    INSERT INTO public.youth_welfare_record_updates(person_id,proposed_answers,welfare_consent_at,source,request_hash)
-    VALUES($1,$2::jsonb,now(),'public_registration',$3)
-    ON CONFLICT(request_hash) DO NOTHING
-    RETURNING id
-   `,[person.id,JSON.stringify(welfareAnswers),requestHash])).rows[0];
-   welfareSubmission=update?'pending_review':'already_received';
-   welfareUpdateId=update?.id||null;
-   if(update)await logAction(client,null,'youth_welfare_record_updates',update.id,'public_update_submitted',{person_id:person.id,status:'pending'});
-  }else{
-   await client.query(`
-    INSERT INTO public.youth_welfare_records(
-     person_id,messenger_facebook_name,complete_address,contact_number,parent_guardian_name,parent_guardian_contact,
-     cell_leader_person_id,cell_leader_manual_name,education_status,grade_year_level,school_stop_period,school_stop_reasons,
-     continue_studies,church_invited_at,lcsol_enrolled,lcsol_status,welfare_consent_at,welfare_consent_version,source
-    ) VALUES(
-     $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::text[],$13,$14,$15,$16,now(),$17,'public_registration'
-    )
-   `,[person.id,welfareAnswers.messenger_facebook_name,welfareAnswers.complete_address,welfareAnswers.contact_number,
-      welfareAnswers.parent_guardian_name,welfareAnswers.parent_guardian_contact,welfareAnswers.cell_leader_person_id,
-      welfareAnswers.cell_leader_manual_name,welfareAnswers.education_status,welfareAnswers.grade_year_level,
-      welfareAnswers.school_stop_period,welfareAnswers.school_stop_reasons,welfareAnswers.continue_studies,
-      welfareAnswers.church_invited_at,welfareAnswers.lcsol_enrolled,welfareAnswers.lcsol_status,YOUTH_WELFARE_CONSENT_VERSION]);
-   await logAction(client,null,'youth_welfare_records',person.id,'public_profile_created',{education_status:welfareAnswers.education_status,lcsol_enrolled:welfareAnswers.lcsol_enrolled,verification_status:'pending'});
-  }
-
   // ---- the Open cell: tier 'new' in the leader's own Lifegroup ----
   let membership={created:false,tier:null,lifegroup_id:null,lifegroup_name:null};
   if(leader){
@@ -475,7 +436,7 @@ publicRouter.post('/registrations/regular',async(req,res)=>{
 
   await logAction(client,null,'people',person.id,'public_registration',{person_created:created,ministry,leader_person_id:leader?leader.leader_person_id:null,lifegroup_id:membership.lifegroup_id,review:review?review.reason:null});
   if(review)await logAction(client,null,'people',person.id,'public_registration_review',{reason:review.reason,manual_leader_name:review.manual_leader_name||null});
-  const response={ok:true,person_created:created,person:{id:String(person.id),name:person.full_name||[person.first_name,person.last_name].filter(Boolean).join(' '),person_code:person.person_code||null},membership,review,leader,welfare_submission:welfareSubmission,welfare_update_id:welfareUpdateId};
+  const response={ok:true,person_created:created,person:{id:String(person.id),name:person.full_name||[person.first_name,person.last_name].filter(Boolean).join(' '),person_code:person.person_code||null},membership,review,leader};
   await client.query('INSERT INTO public.public_registration_requests(request_hash,person_id,response) VALUES($1,$2,$3::jsonb)',[requestHash,person.id,JSON.stringify(response)]);
   return response;
  },{write:true});
