@@ -520,6 +520,33 @@ function syncVipDashboardState() {
     // reset the registration chooser here: doing so hides an in-progress VIP or
     // regular registration form every time the existing VIP session is polled.
 }
+function validateVipForm() {
+    const nameInput = $("vip-name"),
+        genderInput = $("vip-gender"),
+        birthdateInput = $("vip-birthdate"),
+        schoolInput = $("vip-school"),
+        inviterInput = $("vip-inviter"),
+        contactInput = $("vip-contact");
+    [nameInput, genderInput, birthdateInput, schoolInput, inviterInput, contactInput].forEach(clearFieldError);
+    let firstInvalid = null;
+    const fail = (input, msg) => {
+            setFieldError(input, msg), firstInvalid || (firstInvalid = input)
+        },
+        name = nameInput.value.trim();
+    name.length < 2 && fail(nameInput, "Please enter your full name (at least 2 characters).");
+    const birthdate = birthdateInput.value.trim(),
+        age = birthdate ? ageFromIso(birthdate) : NaN;
+    (!birthdate || !Number.isInteger(age) || age < 1 || age > 120) && fail(birthdateInput, "Please enter your birthday."), !genderInput.value && fail(genderInput, "Please choose your gender."), schoolInput.value.trim().length < 2 && fail(schoolInput, "Please enter your school or institution."), inviterInput.value.trim().length < 2 && fail(inviterInput, "Please tell us who invited you.");
+    const contact = contactInput.value.trim();
+    return contact && !/^[0-9+\-() ]{7,20}$/.test(contact) && fail(contactInput, "Please enter a valid contact number, or leave this blank."), firstInvalid ? (firstInvalid.focus(), toast("Please check the highlighted fields.", "alert-triangle"), null) : {
+        name: name,
+        gender: genderInput.value,
+        birthdate: birthdate,
+        school: schoolInput.value.trim(),
+        inviter: inviterInput.value.trim(),
+        contact: contact || null
+    }
+}
 function getSundaysInMonth(year, month) {
     const sundays = [],
         date = new Date(year, month, 1);
@@ -592,7 +619,25 @@ function updatePrizeProgress(current, total) {
         remaining = total - current;
     current >= total ? (progressText.textContent = "Congratulations! You've earned the monthly prize!", bar.style.width = "100%", bar.textContent = "100%") : (progressText.textContent = "Attend " + remaining + " more Sunday" + (1 !== remaining ? "s" : "") + " to win the prize!", bar.style.width = percentage + "%", bar.textContent = percentage > 0 ? percentage + "%" : "")
 }
-$("checkin-btn").addEventListener("click", async () => {
+$("vip-signup-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    const data = validateVipForm();
+    if (!data) return;
+    const reg = {
+            full_name: data.name,
+            gender: data.gender,
+            birthdate: data.birthdate,
+            school: data.school,
+            inviter: data.inviter,
+            contact: data.contact
+        };
+    try {
+        await DB.addRegistration(reg)
+    } catch (err) {
+        return void toast("Registration failed: " + err.message, "alert-triangle")
+    }
+    toast("Welcome to LIFEGEN, " + data.name + "! Your registration has been recorded.", "sparkles"), e.target.reset(), showVipRegistrationSuccess()
+}), $("checkin-btn").addEventListener("click", async () => {
     if (!isTodaySunday()) return void toast("Attendance check-in is only available on Sundays.", "alert-triangle");
     const device = getDevice();
     if (!device || !device.token) return toast("Please register as a VIP first.", "alert-triangle"), void syncVipDashboardState();
@@ -864,13 +909,13 @@ function ageFromIso(iso) {
 }
 
 const GENDER_LABELS = { male: "Male", female: "Female", other: "Other", prefer_not_to_say: "Prefer not to say" };
-const attendeeType = () => document.querySelector('input[name="rg-attendee-type"]:checked')?.value;
 let regStepNow = 1,
     regLeaders = [],
     regSubmitting = false;
 
 function showRegPanels(which) {
     $("reg-choice").hidden = which !== "choice";
+    $("vip-signup-form-container").hidden = which !== "vip";
     $("regular-registration").hidden = which !== "regular";
     $("reg-success").hidden = which !== "success";
     $("vip-attendance-dashboard").hidden = which !== "dash";
@@ -922,12 +967,7 @@ function goRegStep(step) {
         if (current) li.setAttribute("aria-current", "step");
         else li.removeAttribute("aria-current");
     });
-    if (step === 2) {
-        const vip = attendeeType() === "vip";
-        $("rgVipDetails").hidden = !vip;
-        $("rgRegularDetails").hidden = vip;
-        if (!vip) loadRegLeaders();
-    }
+    if (step === 2) { loadRegLeaders(); updateYouthWelfareConditions(); updateYouthWelfareAge(); }
     if (step === 3) renderRegReview();
     $("regular-registration").scrollIntoView({ behavior: REDUCED_MOTION ? "auto" : "smooth", block: "start" });
     const activePanel = qsa("#regular-registration .reg-step").find((panel) => Number(panel.dataset.step) === step);
@@ -940,8 +980,7 @@ function validateRegStep1() {
     let first = null;
     const fail = (el, msg) => { setFieldError(el, msg); first || (first = el); };
     name.value.trim().length < 2 && fail(name, "Please enter your full name.");
-    if (!attendeeType()) { toast("Please select your attendee type.", "alert-triangle"); document.querySelector('input[name="rg-attendee-type"]').focus(); return false; }
-    if (attendeeType() === "regular" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim())) fail(email, "Please enter a valid email address.");
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim()) && fail(email, "Please enter a valid email address.");
     const bd = birth.value.trim(), age = bd ? ageFromIso(bd) : NaN;
     (!bd || !Number.isInteger(age) || age < 1 || age > 120) && fail(birth, "Please enter your birthday."), !gender.value && fail(gender, "Please choose your gender."), !school.value.trim() && fail(school, "Please enter your school.");
     if (first) { first.focus(); toast("Please check the highlighted fields.", "alert-triangle"); return false; }
@@ -949,19 +988,50 @@ function validateRegStep1() {
 }
 
 function validateRegStep2() {
-    if (attendeeType() === "vip") {
-        const inviter = $("rg-vip-inviter"), contact = $("rg-vip-contact");
-        [inviter, contact].forEach(clearFieldError);
-        if (inviter.value.trim().length < 2) { setFieldError(inviter, "Please tell us who invited you."); inviter.focus(); return false; }
-        if (contact.value.trim() && !/^[0-9+\-() ]{7,20}$/.test(contact.value.trim())) { setFieldError(contact, "Please enter a valid contact number."); contact.focus(); return false; }
-        return true;
-    }
     const ministry = $("rg-ministry"), leader = $("rg-leader"), manual = $("rg-manual"), wrap = $("rgManualWrap");
     [ministry, leader, manual].forEach(clearFieldError);
     let first = null;
     const fail = (el, msg) => { setFieldError(el, msg); first || (first = el); };
     !ministry.value && fail(ministry, "Please choose a ministry.");
-    if (!wrap.hidden && manual.value.trim() && manual.value.trim().length < 2) fail(manual, "Please enter at least two characters or leave it blank.");
+    if (!wrap.hidden) manual.value.trim().length < 2 && fail(manual, "Please type your Cell Leader's name.");
+    else if (!leader.value) fail(leader, "Please choose a Cell Leader or type their name.");
+    if (first) { first.focus(); toast("Please check the highlighted fields.", "alert-triangle"); return false; }
+    return true;
+}
+
+const YW_GRADE_STATUSES = new Set(["currently_studying", "currently_als", "working_student"]);
+function updateYouthWelfareConditions() {
+    const status = $("rg-education-status").value;
+    $("rg-grade-wrap").hidden = !YW_GRADE_STATUSES.has(status);
+    $("rg-school-stop-wrap").hidden = status !== "out_of_school";
+}
+function updateYouthWelfareAge() {
+    const birthday = $("rg-birthdate").value, age = birthday ? ageFromIso(birthday) : NaN;
+    $("rg-age-note").textContent = Number.isInteger(age) && age > 0 && age <= 120 ? "Age: " + age + " years (calculated from your birthday)." : "Age will be calculated from your birthday above.";
+}
+function validateRegStep3() {
+    const address = $("rg-address"), contact = $("rg-contact"), guardian = $("rg-guardian-name"), guardianContact = $("rg-guardian-contact"),
+        education = $("rg-education-status"), grade = $("rg-grade-year"), lcsolEnrolled = $("rg-lcsol-enrolled"), lcsolStatus = $("rg-lcsol-status");
+    [address, contact, guardian, guardianContact, education, grade, lcsolEnrolled, lcsolStatus].forEach(clearFieldError);
+    let first = null;
+    const fail = (el, msg) => { setFieldError(el, msg); first || (first = el); };
+    address.value.trim().length < 2 && fail(address, "Please enter your complete address.");
+    const phoneDigits = contact.value.replace(/\D/g, "");
+    (contact.value.trim().length < 7 || phoneDigits.length < 7) && fail(contact, "Please enter a valid contact number.");
+    guardian.value.trim().length < 2 && fail(guardian, "Please enter your parent/guardian name.");
+    const guardianDigits = guardianContact.value.replace(/\D/g, "");
+    (guardianContact.value.trim().length < 7 || guardianDigits.length < 7) && fail(guardianContact, "Please enter a valid parent/guardian contact number.");
+    !education.value && fail(education, "Please choose your educational status.");
+    if (YW_GRADE_STATUSES.has(education.value) && !grade.value) fail(grade, "Please choose your grade/year level.");
+    !lcsolEnrolled.value && fail(lcsolEnrolled, "Please choose Yes or No for LCSOL enrollment.");
+    !lcsolStatus.value && fail(lcsolStatus, "Please choose your current LCSOL status.");
+    if (lcsolEnrolled.value === "no" && lcsolStatus.value && lcsolStatus.value !== "not_yet_started") fail(lcsolStatus, "LCSOL enrollment is No. Choose Not yet started or correct the enrollment answer.");
+    if (lcsolEnrolled.value === "yes" && lcsolStatus.value === "not_yet_started") fail(lcsolStatus, "LCSOL enrollment is Yes. Choose another status or correct the enrollment answer.");
+    if (!$("rg-youth-consent").checked) {
+        toast("Please agree to the separate Youth Welfare consent statement.", "alert-triangle");
+        $("rg-youth-consent").focus();
+        return false;
+    }
     if (first) { first.focus(); toast("Please check the highlighted fields.", "alert-triangle"); return false; }
     return true;
 }
@@ -1019,17 +1089,29 @@ function renderRegReview() {
         manualName = $("rg-manual").value.trim(),
         leader = currentRegLeader(),
         row = (label, value) => '<div class="reg-review__row"><span>' + esc(label) + "</span><b>" + esc(value || "—") + "</b></div>",
-        age = ageFromIso($("rg-birthdate").value);
+        selectText = element => element.selectedOptions[0]?.textContent || "—",
+        age = ageFromIso($("rg-birthdate").value),
+        education = $("rg-education-status").value,
+        reasons = qsa('#regular-registration input[name="rg-school-stop-reason"]:checked').map(input => input.parentElement.textContent.trim()).join(", ");
     const leaderText = manualOpen ? (manualName || "—") : leader ? leader.leader_name : "—";
-    const groupText = manualOpen || !leader ? "To be checked and reviewed by our team" : leader.lifegroup_name || "—";
+    const groupText = manualOpen ? "To be checked and reviewed by our team" : leader?.lifegroup_name || "—";
     const netText = manualOpen ? "—" : leader?.network_leader_name || "No network leader yet — N/A";
     const cellText = manualOpen ? "—" : leader?.lifegroup_name || "No open cell configured yet";
     let html = "<h4>Basic Information</h4>" +
         row("Full name", $("rg-name").value) + row("Email", $("rg-email").value) + row("Birthday", $("rg-birthdate").value) +
         row("Age", Number.isInteger(age) ? String(age) : "") + row("Sex", GENDER_LABELS[$("rg-gender").value] || "") + row("School", $("rg-school").value) +
         "<h4>Ministry &amp; Leaders</h4>" + row("Ministry", $("rg-ministry").value) + row("Invited by", $("rg-inviter").value) +
-        row("Cell Leader’s Name", leaderText) + row("Lifegroup", groupText) + row("Network leader", netText) + row("Open Cell", cellText);
-    if (attendeeType() === "vip") html = "<h4>VIP First-time visitor</h4>" + row("Full name", $("rg-name").value) + row("Birthday", $("rg-birthdate").value) + row("Gender", GENDER_LABELS[$("rg-gender").value]) + row("School", $("rg-school").value) + row("Invited by", $("rg-vip-inviter").value) + row("Contact", $("rg-vip-contact").value);
+        row("Cell Leader’s Name", leaderText) + row("Lifegroup", groupText) + row("Network leader", netText) + row("Open Cell", cellText) +
+        "<h4>Youth Welfare · Personal Information</h4>" + row("Messenger/Facebook Name", $("rg-messenger").value) +
+        row("Complete Address", $("rg-address").value) + row("Contact Number", $("rg-contact").value) +
+        row("Parent/Guardian Name", $("rg-guardian-name").value) + row("Parent/Guardian Contact Number", $("rg-guardian-contact").value) +
+        "<h4>Youth Welfare · Educational Status</h4>" + row("Educational status", selectText($("rg-education-status")));
+    if (YW_GRADE_STATUSES.has(education)) html += row("Grade/year · A.Y. 2026–2027", selectText($("rg-grade-year")));
+    if (education === "out_of_school") html += row("When did you stop attending school?", selectText($("rg-school-stop-period"))) +
+        row("Reasons why you stopped attending school", reasons) + row("Willing to continue studies?", selectText($("rg-continue-studies")));
+    html += "<h4>Youth Welfare · LCSOL Progress</h4>" + row("Date invited to church", $("rg-church-invited-date").value) +
+        row("Enrolled in LCSOL?", selectText($("rg-lcsol-enrolled"))) + row("Current LCSOL status", selectText($("rg-lcsol-status"))) +
+        row("Youth Welfare consent", $("rg-youth-consent").checked ? "Agreed" : "Not agreed");
     $("rgReview").innerHTML = html;
 }
 
@@ -1040,7 +1122,9 @@ const REG_REVIEW_NOTES = {
     lifegroup_full: "That Lifegroup is currently full. Your registration is saved, and our team will review your Lifegroup assignment."
 };
 
-$("startRegistration").addEventListener("click", () => { showRegPanels("regular"); goRegStep(1); });
+$("chooseVip").addEventListener("click", () => { showRegPanels("vip"); $("vip-name").focus({ preventScroll: true }); });
+$("chooseRegular").addEventListener("click", () => { showRegPanels("regular"); goRegStep(1); });
+$("vipBack").addEventListener("click", () => showRegPanels("choice"));
 $("regBackChoice").addEventListener("click", () => showRegPanels("choice"));
 
 $("regular-form").addEventListener("submit", (e) => {
@@ -1049,10 +1133,13 @@ $("regular-form").addEventListener("submit", (e) => {
 });
 $("rgBackWelfare").addEventListener("click", () => goRegStep(1));
 $("rgNextWelfare").addEventListener("click", () => {
-    if (validateRegStep2()) goRegStep(3);
+    if (validateRegStep2() && validateRegStep3()) goRegStep(3);
 });
 $("rgBackReview").addEventListener("click", () => goRegStep(2));
 
+$("rg-education-status").addEventListener("change", updateYouthWelfareConditions);
+$("rg-birthdate").addEventListener("input", updateYouthWelfareAge);
+$("rg-birthdate").addEventListener("change", updateYouthWelfareAge);
 $("rg-gender").addEventListener("change", () => { if (regStepNow === 2) loadRegLeaders(); });
 $("rg-leader").addEventListener("change", () => { $("rg-leader").dataset.selected = $("rg-leader").value; updateRegAssignment(); });
 $("rgManualToggle").addEventListener("click", () => {
@@ -1070,14 +1157,15 @@ $("rgManualToggle").addEventListener("click", () => {
 $("rgSubmit").addEventListener("click", async () => {
     if (regSubmitting) return;
     if (!$("rg-consent").checked) { toast("Please read and agree to the privacy notice.", "alert-triangle"); $("rg-consent").focus(); return; }
-    if (!validateRegStep1()) { goRegStep(1); return; }
-    if (!validateRegStep2()) {
+    if (!validateRegStep2() || !validateRegStep3()) {
         goRegStep(2);
         qsa('#regular-registration .reg-step[data-step="2"] [aria-invalid="true"]').at(0)?.focus({ preventScroll: true });
         return;
     }
     const manualOpen = !$("rgManualWrap").hidden,
-        leader = currentRegLeader();
+        leader = currentRegLeader(),
+        educationStatus = $("rg-education-status").value,
+        outOfSchool = educationStatus === "out_of_school";
     const payload = {
         full_name: $("rg-name").value.trim(),
         email: $("rg-email").value.trim(),
@@ -1087,22 +1175,32 @@ $("rgSubmit").addEventListener("click", async () => {
         ministry: $("rg-ministry").value,
         invited_by: $("rg-inviter").value.trim() || null,
         leader_person_id: !manualOpen && leader ? leader.leader_person_id : null,
-        leader_name_manual: manualOpen ? $("rg-manual").value.trim() || null : null,
+        leader_name_manual: manualOpen ? $("rg-manual").value.trim() : null,
+        youth_welfare: {
+            consent: $("rg-youth-consent").checked,
+            messenger_facebook_name: $("rg-messenger").value.trim() || null,
+            complete_address: $("rg-address").value.trim(),
+            contact_number: $("rg-contact").value.trim(),
+            parent_guardian_name: $("rg-guardian-name").value.trim(),
+            parent_guardian_contact_number: $("rg-guardian-contact").value.trim(),
+            education_status: educationStatus,
+            grade_year_level: YW_GRADE_STATUSES.has(educationStatus) ? $("rg-grade-year").value : null,
+            school_stop_period: outOfSchool ? $("rg-school-stop-period").value || null : null,
+            school_stop_reasons: outOfSchool ? qsa('#regular-registration input[name="rg-school-stop-reason"]:checked').map(input => input.value) : [],
+            continue_studies: outOfSchool ? $("rg-continue-studies").value || null : null,
+            church_invited_at: $("rg-church-invited-date").value || null,
+            lcsol_enrolled: $("rg-lcsol-enrolled").value === "yes" ? true : $("rg-lcsol-enrolled").value === "no" ? false : null,
+            lcsol_status: $("rg-lcsol-status").value || null
+        }
     };
     const submitError = $("rgSubmitError"), submitButton = $("rgSubmit");
     submitError.hidden = true;
     regSubmitting = true;
     submitButton.setAttribute("aria-busy", "true");
     try {
-        if (attendeeType() === "vip") {
-            await DB.addRegistration({full_name:payload.full_name, gender:payload.gender, birthdate:payload.birthdate, school:payload.school, inviter:$("rg-vip-inviter").value.trim(), contact:$("rg-vip-contact").value.trim() || null});
-            $("regular-form").reset();
-            showVipRegistrationSuccess();
-            return;
-        }
         const r = await DB.addRegularRegistration(payload);
         let note = r && r.review && r.review.needed ? (REG_REVIEW_NOTES[r.review.reason] || "Part of your registration is waiting for admin review.") : "";
-
+        if (r?.welfare_submission === "pending_review") note = [note, "Your Youth Welfare answers were received as a proposed update. An authorized administrator will review them before they replace previously saved answers."].filter(Boolean).join(" ");
         showRegSuccess({
             title: "Registration Successful!",
             message: "Welcome to the LIFEGEN family. Your registration has been recorded.",
