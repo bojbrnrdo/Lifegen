@@ -108,7 +108,7 @@ publicRouter.post('/service-checkin',async(req,res)=>{
  if(!pass)return res.status(400).json({error:'Invalid service QR.'});
  if(pass.service_date!==today()||!isSunday(today()))return res.status(403).json({error:'This printed QR is valid only on its Sunday service date.'});
  const vip=await readVip(req);
- if(!vip)return res.status(401).json({error:'Please recover or register your VIP portal before checking in.'});
+ if(!vip)return res.status(401).json({error:'No active VIP session. Ask a LIFEGEN leader for check-in assistance.'});
  req.user=vip; // The verified VIP session supplies this request's CSRF token.
  if(!req.user.csrf_token||!safeEqual(req.get('x-csrf-token'),req.user.csrf_token))return res.status(403).json({error:'Refresh the page before checking in.'});
  const result=await transaction(async client=>{
@@ -124,7 +124,7 @@ publicRouter.post('/service-checkin',async(req,res)=>{
 });
 publicRouter.get('/config',async(req,res)=>{
  const settings=Object.fromEntries((await query('SELECT key,value FROM settings WHERE key=ANY($1::text[])',[['church_name','service_name','church_address','church_contact','privacy_contact']])).rows.map(r=>[r.key,r.value]));
- res.json({...siteUrls(req),settings,today:today(),server_time:currentInstant().toISOString(),timezone:'Asia/Manila',preview:process.env.LOCAL_DEMO==='true',hosted_preview:process.env.HOSTED_PREVIEW==='true',legacy_restore_enabled:process.env.LEGACY_VIP_RESTORE==='true',database_kind:process.env.LOCAL_DEMO==='true'?'Local PostgreSQL demonstration':'Supabase PostgreSQL'});
+ res.json({...siteUrls(req),settings,today:today(),server_time:currentInstant().toISOString(),timezone:'Asia/Manila',preview:process.env.LOCAL_DEMO==='true',hosted_preview:process.env.HOSTED_PREVIEW==='true',legacy_restore_enabled:false,database_kind:process.env.LOCAL_DEMO==='true'?'Local PostgreSQL demonstration':'Supabase PostgreSQL'});
 });
 publicRouter.get('/prize',async(req,res)=>res.json({value:await currentPrize(),month:today().slice(0,7)}));
 // ---- Sunday service cycle + fullscreen VIP announcement ----------------------
@@ -232,7 +232,7 @@ publicRouter.post('/registrations',async(req,res)=>{
   // Never grant a VIP session on the basis of public identity details. A
   // possible existing identity must be recovered or reviewed by staff.
   if(birthdate && data.people.some(p=>normalizeName(p.full_name||[p.first_name,p.last_name].filter(Boolean).join(' '))===normalizeName(name)&&String(p.birthdate||'').slice(0,10)===birthdate)){
-   throw httpError(409,'We could not safely create a new registration. If you already registered, recover your VIP portal or ask a LIFEGEN leader for help.');
+   throw httpError(409,'We could not safely create a new registration. If you already registered, ask a LIFEGEN leader for help.');
   }
   const parts=name.split(' ');const p=await domain.createPerson({first_name:parts.shift(),last_name:parts.join(' '),full_name:name,age,...(birthdate?{birthdate}:{}),...(gender?{sex:gender}:{}),school,inviter,contact_number:contact,status:'first_timer',registration_source:'vip',privacy_consent:true});
   const record=data.people.find(row=>Number(row.id)===Number(p.id));
@@ -251,7 +251,7 @@ publicRouter.post('/registrations',async(req,res)=>{
   await client.query('INSERT INTO vip_registrations(id,person_id,full_name,age,school,inviter,contact,recovery_hash,idempotency_key,service_date) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',[id,p.id,name,age,school,inviter,contact,hashToken(recovery),key,announcedForService?service_date:null]);
   const session=await startVipSession(client,id);
   await logAction(client,null,'vip_registrations',id,'public_registration',{person_id:p.id,service_date:announcedForService?service_date:null});
-  return {vip:{id,person_id:p.id,name,created_at:currentInstant().toISOString()},recovery_code:recovery,session,service_date:announcedForService?service_date:null,announced:announcedForService};
+  return {vip:{id,person_id:p.id,name,created_at:currentInstant().toISOString()},session,service_date:announcedForService?service_date:null,announced:announcedForService};
  },{write:true});
  // VIP registration is already committed. Cell assignment is a separate, guarded
  // transaction; failure never loses the new People/VIP records or the recovery code.
@@ -266,20 +266,10 @@ publicRouter.post('/registrations',async(req,res)=>{
  }
  setVipCookie(req,res,result.session.token);delete result.session;res.status(result.already_registered?200:201).json(result);
 });
-publicRouter.post('/vip/restore',async(req,res)=>{
- checkOrigin(req);await rateLimit(req,'vip-recovery',10);
- const legacy=Boolean(req.body?.legacy_token);if(legacy&&process.env.LEGACY_VIP_RESTORE!=='true')throw httpError(400,'This is a fresh registration system. Please register again or use your new VIP recovery code.');
- const code=String(req.body?.recovery_code||req.body?.legacy_token||'').trim();if(code.length<16||code.length>200)throw httpError(400,'Enter your saved recovery code.');
- const col=req.body?.legacy_token?'legacy_token_hash':'recovery_hash';
- const result=await transaction(async client=>{
-  const v=(await client.query(`SELECT * FROM vip_registrations WHERE "${col}"=$1`,[hashToken(code)])).rows[0];if(!v)throw httpError(404,legacy?'The old portal could not be found in the imported records. Contact the LIFEGEN team.':'Recovery code not recognized. Check the code or ask a LIFEGEN leader for a replacement.');
-  return {vip:vipShape(v),session:await startVipSession(client,v.id)};
- });
- setVipCookie(req,res,result.session.token);res.json({vip:result.vip});
-});
+publicRouter.post('/vip/restore',(req,res)=>res.status(410).set('Cache-Control','no-store').json({message:'VIP recovery codes have been retired. Ask a LIFEGEN leader for attendance assistance.'}));
 publicRouter.post('/checkins',async(req,res)=>{
  checkOrigin(req);await rateLimit(req,'checkin',20);
- const vip=await readVip(req);if(!vip)throw httpError(401,'Register or recover your VIP portal first.');
+ const vip=await readVip(req);if(!vip)throw httpError(401,'No active VIP session. Ask a LIFEGEN leader for check-in assistance.');
  req.user=vip; // The verified VIP session supplies this request's CSRF token.
  if(!req.user.csrf_token||!safeEqual(req.get('x-csrf-token'),req.user.csrf_token))throw httpError(403,'Refresh your portal before checking in.');
  const day=today();if(!isSunday(day))throw httpError(400,'Check-in is available on Sundays only, using Asia/Manila time.');
