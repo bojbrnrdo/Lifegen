@@ -361,7 +361,7 @@ try {
     check('large groups can load the same public leader list without the old 60-request bottleneck', lookupStatus === 200, `status=${lookupStatus}`);
   }
 
-  section('VIP REGISTRATION (birthday + gender, recovery still works)');
+  section('VIP REGISTRATION (birthday + gender, no recovery code)');
   {
     const vipEmailName = `Reg Test Vip ${Date.now()}`;
     const r = await api('/api/public/registrations', {
@@ -374,7 +374,7 @@ try {
       visitor: V(16),
     });
     check('VIP registration with birthday + gender succeeds', r.status === 201, `status=${r.status} ${JSON.stringify(r.json)?.slice(0, 160)}`);
-    check('a recovery code is still issued', typeof r.json?.recovery_code === 'string' && r.json.recovery_code.startsWith('LG-'));
+    check('no recovery code is issued', !r.json?.recovery_code);
     const pid = Number(r.json?.vip?.person_id);
     ids.people.push(pid);
     if (r.json?.vip?.id) ids.vip.push(Number(r.json.vip.id));
@@ -384,9 +384,9 @@ try {
     const v = (await client.query('SELECT age FROM vip_registrations WHERE person_id=$1', [pid])).rows[0];
     const expectedAge = new Date().getFullYear() - 2005 - ((new Date().getMonth() + 1) < 3 ? 1 : 0);
     check('the computed age is stored for the existing portal logic', Math.abs(Number(v?.age) - expectedAge) <= 1, `stored=${v?.age} expected≈${expectedAge}`);
-    // Recovery still works with the code that was just issued.
-    const restore = await api('/api/public/vip/restore', { method: 'POST', body: { recovery_code: r.json.recovery_code }, visitor: V(16) });
-    check('the recovery code opens the VIP portal', restore.status === 200 && restore.json?.vip, `status=${restore.status}`);
+    // Legacy recovery endpoint no longer grants sessions.
+    const restore = await api('/api/public/vip/restore', { method: 'POST', body: { recovery_code: 'LG-retired-test-code' }, visitor: V(16) });
+    check('the retired recovery endpoint returns 410', restore.status === 410 && !restore.json?.vip, `status=${restore.status}`);
     // An older cached page that still posts `age` keeps working.
     const legacy = await api('/api/public/registrations', {
       method: 'POST',
