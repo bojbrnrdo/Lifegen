@@ -173,7 +173,7 @@ try {
     const registrationPayload = {
       full_name: 'Reg Test Attendee One', email: email1, birthdate: '2004-05-12', gender: 'male',
       school: 'Reg Test School', ministry: 'Worship Team', invited_by: 'A friend',
-      leader_person_id: String(leaderMale), privacy_consent: true, idempotency_key: key(),
+      leader_person_id: String(leaderMale), privacy_consent: true, idempotency_key: key(), youth_welfare: welfareAnswers(),
     };
     const r = await api('/api/public/registrations/regular', {
       method: 'POST', body: registrationPayload, visitor: V(11),
@@ -207,7 +207,7 @@ try {
     const countAfterRetry = await api('/api/public/registration-count');
     check('an idempotent retry does not increase the unique-person total', Number(countAfterRetry.json?.total) === totalBefore + 1);
     const welfareRows = Number((await client.query('SELECT count(*)::int AS n FROM youth_welfare_records WHERE person_id=$1', [person1])).rows[0].n);
-    check('regular registration does not create a Youth Welfare record', welfareRows === 0, `rows=${welfareRows}`);
+    check('the retry does not create a second Youth Welfare record', welfareRows === 1, `rows=${welfareRows}`);
   }
 
   section('DUPLICATE PROTECTION');
@@ -217,32 +217,20 @@ try {
       body: {
         full_name: 'Reg Test Attendee One', email: email1, birthdate: '2004-05-12', gender: 'male',
         school: 'Reg Test School', ministry: 'Worship Team',
-        leader_person_id: String(leaderMale), privacy_consent: true, idempotency_key: key(),
+        leader_person_id: String(leaderMale), privacy_consent: true, idempotency_key: key(), youth_welfare: welfareAnswers(),
       },
       visitor: V(11),
     });
     check('second submission still succeeds (idempotent, not an error)', r.status === 200, `status=${r.status}`);
     check('no second person is created', r.json?.person_created === false);
     check('no second membership is created', r.json?.membership?.created === false);
-    check('regular registration does not submit welfare answers', !r.json?.welfare_submission);
+    check('changed Welfare answers are queued for authorized review, not overwritten', r.json?.welfare_submission === 'pending_review');
     const welfareUpdates = Number((await client.query('SELECT count(*)::int AS n FROM youth_welfare_record_updates WHERE person_id=$1', [person1])).rows[0].n);
-    check('no welfare records or proposals are created', welfareUpdates === 0 && Number((await client.query('SELECT count(*)::int AS n FROM youth_welfare_records WHERE person_id=$1', [person1])).rows[0].n) === 0);
+    check('the original Youth Welfare record remains unique', welfareUpdates === 1 && Number((await client.query('SELECT count(*)::int AS n FROM youth_welfare_records WHERE person_id=$1', [person1])).rows[0].n) === 1);
     const people = Number((await client.query('SELECT count(*)::int AS n FROM people WHERE lower(email)=$1', [email1])).rows[0].n);
     const memberships = Number((await client.query('SELECT count(*)::int AS n FROM lifegroup_memberships WHERE person_id=$1', [person1])).rows[0].n);
     check('one person row for that email', people === 1, `people=${people}`);
     check('one membership row for that person', memberships === 1, `memberships=${memberships}`);
-  }
-
-  section('UNASSIGNED AND CROSS-REGISTRATION IDENTITIES');
-  {
-    const base={full_name:'Reg Test Unassigned '+Date.now(),email:'test-unassigned-'+Date.now()+'@example.com',birthdate:'2000-02-02',gender:'male',school:'Test school',ministry:'Prayer',privacy_consent:true};
-    const r=await api('/api/public/registrations/regular',{method:'POST',body:{...base,idempotency_key:key()},visitor:V(19)});
-    if(r.json?.person?.id)ids.people.push(Number(r.json.person.id));
-    check('no leader is accepted for review',r.status===201 && r.json?.review?.reason==='no_leader_selected' && !r.json?.membership?.created);
-    const duplicate=await api('/api/public/registrations/regular',{method:'POST',body:{...base,email:'different-'+base.email,idempotency_key:key()},visitor:V(19)});
-    check('same name and birthday with different email is blocked for review',duplicate.status===409);
-    const vip=await api('/api/public/registrations',{method:'POST',body:{full_name:base.full_name,birthdate:base.birthdate,gender:base.gender,school:base.school,inviter:'Test inviter',privacy_consent:true,idempotency_key:key()},visitor:V(19)});
-    check('existing regular identity cannot create duplicate VIP',vip.status===409);
   }
 
   section('REGISTRATION CAPACITY');
@@ -256,7 +244,7 @@ try {
       body: {
         full_name: 'Reg Test Capacity Review', email: emailCapacity, birthdate: '2002-06-06', gender: 'male',
         school: 'Reg Test School', ministry: 'Prayer', leader_person_id: String(leaderMale),
-        privacy_consent: true, idempotency_key: key(),
+        privacy_consent: true, idempotency_key: key(), youth_welfare: welfareAnswers(),
       },
       visitor: V(11),
     });
@@ -276,7 +264,7 @@ try {
       body: {
         full_name: 'Reg Test Attendee Two', email: email2, birthdate: '2001-02-02', gender: 'female',
         school: 'Reg Test School', ministry: 'Prayer', leader_name_manual: 'Reg Test Leaderfemale',
-        privacy_consent: true, idempotency_key: key(),
+        privacy_consent: true, idempotency_key: key(), youth_welfare: welfareAnswers(),
       },
       visitor: V(12),
     });
@@ -293,7 +281,7 @@ try {
       body: {
         full_name: 'Reg Test Attendee Three', email: email3, birthdate: '2003-08-08', gender: 'female',
         school: 'Reg Test School', ministry: 'Ushering', leader_name_manual: 'Nonexistent Leader Person',
-        privacy_consent: true, idempotency_key: key(),
+        privacy_consent: true, idempotency_key: key(), youth_welfare: welfareAnswers(),
       },
       visitor: V(13),
     });
@@ -316,14 +304,14 @@ try {
       body: {
         full_name: 'Reg Test Tamper', email: `test-reg-${Date.now()}-d@example.com`, birthdate: '2000-01-01', gender: 'female',
         school: 'X', ministry: 'Prayer', leader_person_id: String(leaderMale),
-        privacy_consent: true, idempotency_key: key(),
+        privacy_consent: true, idempotency_key: key(), youth_welfare: welfareAnswers(),
       },
       visitor: V(14),
     });
     check('a leader of the wrong gender is rejected', bad.status === 400, `status=${bad.status} ${bad.json?.message || ''}`);
   }
   {
-    const base = { full_name: 'Reg Test Invalid', email: `test-reg-${Date.now()}-e@example.com`, birthdate: '2000-01-01', gender: 'male', school: 'X', ministry: 'Prayer', privacy_consent: true, idempotency_key: key() };
+    const base = { full_name: 'Reg Test Invalid', email: `test-reg-${Date.now()}-e@example.com`, birthdate: '2000-01-01', gender: 'male', school: 'X', ministry: 'Prayer', privacy_consent: true, idempotency_key: key(), youth_welfare: welfareAnswers() };
     const cases = [
       ['missing ministry', { ...base, ministry: '' }],
       ['ministry outside the approved list', { ...base, ministry: 'Freestyle Ministry' }],

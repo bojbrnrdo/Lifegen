@@ -9,6 +9,7 @@ import { currentInstant } from './service-cycle.js';
 import { vipAnnouncement, vipsForService, readCycle, persistCycleWindow, streamAnnouncementChanges, attributeServiceDate, isSundayKey as isSundayServiceDate } from './vip-announcement.js';
 import { readDesignBytes } from './vip-designs.js';
 import { handleLifegroupMethod, effectiveGroupCapacity } from './lifegroups.js';
+import { normalizeYouthWelfareAnswers, YOUTH_WELFARE_CONSENT_VERSION } from './youth-welfare-form.js';
 // ---------------------------------------------------------------------------
 // Public registration (VIP first-timer + regular attendee)
 // ---------------------------------------------------------------------------
@@ -229,11 +230,6 @@ publicRouter.post('/registrations',async(req,res)=>{
  const result=await withState(async({data,client})=>{
   const duplicate=(await client.query('SELECT * FROM vip_registrations WHERE idempotency_key=$1',[key])).rows[0];
   if(duplicate){const session=await startVipSession(client,duplicate.id);return {vip:vipShape(duplicate),session,already_registered:true};}
-  // Never grant a VIP session on the basis of public identity details. A
-  // possible existing identity must be recovered or reviewed by staff.
-  if(birthdate && data.people.some(p=>normalizeName(p.full_name||[p.first_name,p.last_name].filter(Boolean).join(' '))===normalizeName(name)&&String(p.birthdate||'').slice(0,10)===birthdate)){
-   throw httpError(409,'We could not safely create a new registration. If you already registered, recover your VIP portal or ask a LIFEGEN leader for help.');
-  }
   const parts=name.split(' ');const p=await domain.createPerson({first_name:parts.shift(),last_name:parts.join(' '),full_name:name,age,...(birthdate?{birthdate}:{}),...(gender?{sex:gender}:{}),school,inviter,contact_number:contact,status:'first_timer',registration_source:'vip',privacy_consent:true});
   const record=data.people.find(row=>Number(row.id)===Number(p.id));
   if(record)record.extras={...(record.extras||{}),discipleship_classification:'vip'};
@@ -347,6 +343,7 @@ publicRouter.post('/registrations/regular',async(req,res)=>{
  const b=req.body||{};
  if(b.website)throw httpError(400,'Please leave the website field empty.');
   if(b.privacy_consent!==true)throw httpError(400,'Please read and agree to the privacy notice.');
+  const youthWelfareAnswers=normalizeYouthWelfareAnswers(b.youth_welfare);
   const name=String(b.full_name||'').trim().replace(/\s+/g,' '),email=String(b.email||'').trim().toLowerCase(),birthdate=String(b.birthdate||'').trim(),gender=String(b.gender||'').trim(),school=String(b.school||'').trim();
   const ministry=String(b.ministry||'').trim(),invitedBy=String(b.invited_by||'').trim()||null,manualName=String(b.leader_name_manual||'').trim()||null;
  const rawLeader=b.leader_person_id==null||b.leader_person_id===''?null:Number(b.leader_person_id);
@@ -380,7 +377,7 @@ publicRouter.post('/registrations/regular',async(req,res)=>{
    leader=candidates.find((c)=>normalizeName(c.leader_name)===normalizeName(manualName))||null;
    if(!leader)review={needed:true,reason:'manual_leader_unmatched',manual_leader_name:manualName};
   } else {
-   review={needed:true,reason:'no_leader_selected'};
+   throw httpError(400,'Choose or enter your Cell Leader’s name.');
   }
 
   // ---- the person: reuse only one exact email match; ambiguous matches are
@@ -392,12 +389,6 @@ publicRouter.post('/registrations/regular',async(req,res)=>{
    const conflict={ok:false,error:'We could not safely match this email to one LIFEGEN profile. Please contact a LIFEGEN leader so the team can review the existing records.'};
    await client.query('INSERT INTO public.public_registration_requests(request_hash,person_id,response) VALUES($1,NULL,$2::jsonb)',[requestHash,JSON.stringify(conflict)]);
    return conflict;
-  }
-  const identityMatches=data.people.filter(p=>normalizeName(p.full_name||[p.first_name,p.last_name].filter(Boolean).join(' '))===normalizeName(name)&&String(p.birthdate||'').slice(0,10)===birthdate);
-  // Do not merge an unauthenticated registration into a different or archived
-  // identity. Staff must reconcile a possible cross-registration duplicate.
-  if(identityMatches.some(p=>!emailMatches.some(e=>String(e.id)===String(p.id))) || (emailMatches.length===1 && (normalizeName(emailMatches[0].full_name||[emailMatches[0].first_name,emailMatches[0].last_name].filter(Boolean).join(' '))!==normalizeName(name) || (emailMatches[0].birthdate && String(emailMatches[0].birthdate).slice(0,10)!==birthdate)))){
-   throw httpError(409,'We could not safely match your registration. Please ask a LIFEGEN leader to review your existing profile.');
   }
   const existing=emailMatches[0]||null;
   let person,created=false;
@@ -417,6 +408,43 @@ publicRouter.post('/registrations/regular',async(req,res)=>{
    // still records a single audit entry.
    const queued=data.people.find((p)=>p.id===person.id);
    if(queued)await upsertRows(client,'people',[queued]);
+  }
+
+  // ---- save Youth Welfare answers separately from People and Tracker data ----
+  // Private family/contact fields are never copied onto the broadly used People row.
+  const welfareAnswers={
+   ...youthWelfareAnswers,
+   cell_leader_person_id:leader?Number(leader.leader_person_id):null,
+   cell_leader_manual_name:leader?null:manualName,
+   welfare_consent_version:YOUTH_WELFARE_CONSENT_VERSION,
+  };
+  const existingWelfare=(await client.query('SELECT person_id FROM public.youth_welfare_records WHERE person_id=$1 FOR UPDATE',[person.id])).rows[0];
+  let welfareSubmission='saved',welfareUpdateId=null;
+  if(existingWelfare){
+   const update=(await client.query(`
+    INSERT INTO public.youth_welfare_record_updates(person_id,proposed_answers,welfare_consent_at,source,request_hash)
+    VALUES($1,$2::jsonb,now(),'public_registration',$3)
+    ON CONFLICT(request_hash) DO NOTHING
+    RETURNING id
+   `,[person.id,JSON.stringify(welfareAnswers),requestHash])).rows[0];
+   welfareSubmission=update?'pending_review':'already_received';
+   welfareUpdateId=update?.id||null;
+   if(update)await logAction(client,null,'youth_welfare_record_updates',update.id,'public_update_submitted',{person_id:person.id,status:'pending'});
+  }else{
+   await client.query(`
+    INSERT INTO public.youth_welfare_records(
+     person_id,messenger_facebook_name,complete_address,contact_number,parent_guardian_name,parent_guardian_contact,
+     cell_leader_person_id,cell_leader_manual_name,education_status,grade_year_level,school_stop_period,school_stop_reasons,
+     continue_studies,church_invited_at,lcsol_enrolled,lcsol_status,welfare_consent_at,welfare_consent_version,source
+    ) VALUES(
+     $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::text[],$13,$14,$15,$16,now(),$17,'public_registration'
+    )
+   `,[person.id,welfareAnswers.messenger_facebook_name,welfareAnswers.complete_address,welfareAnswers.contact_number,
+      welfareAnswers.parent_guardian_name,welfareAnswers.parent_guardian_contact,welfareAnswers.cell_leader_person_id,
+      welfareAnswers.cell_leader_manual_name,welfareAnswers.education_status,welfareAnswers.grade_year_level,
+      welfareAnswers.school_stop_period,welfareAnswers.school_stop_reasons,welfareAnswers.continue_studies,
+      welfareAnswers.church_invited_at,welfareAnswers.lcsol_enrolled,welfareAnswers.lcsol_status,YOUTH_WELFARE_CONSENT_VERSION]);
+   await logAction(client,null,'youth_welfare_records',person.id,'public_profile_created',{education_status:welfareAnswers.education_status,lcsol_enrolled:welfareAnswers.lcsol_enrolled,verification_status:'pending'});
   }
 
   // ---- the Open cell: tier 'new' in the leader's own Lifegroup ----
@@ -447,7 +475,7 @@ publicRouter.post('/registrations/regular',async(req,res)=>{
 
   await logAction(client,null,'people',person.id,'public_registration',{person_created:created,ministry,leader_person_id:leader?leader.leader_person_id:null,lifegroup_id:membership.lifegroup_id,review:review?review.reason:null});
   if(review)await logAction(client,null,'people',person.id,'public_registration_review',{reason:review.reason,manual_leader_name:review.manual_leader_name||null});
-  const response={ok:true,person_created:created,person:{id:String(person.id),name:person.full_name||[person.first_name,person.last_name].filter(Boolean).join(' '),person_code:person.person_code||null},membership,review,leader};
+  const response={ok:true,person_created:created,person:{id:String(person.id),name:person.full_name||[person.first_name,person.last_name].filter(Boolean).join(' '),person_code:person.person_code||null},membership,review,leader,welfare_submission:welfareSubmission,welfare_update_id:welfareUpdateId};
   await client.query('INSERT INTO public.public_registration_requests(request_hash,person_id,response) VALUES($1,$2,$3::jsonb)',[requestHash,person.id,JSON.stringify(response)]);
   return response;
  },{write:true});

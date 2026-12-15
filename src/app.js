@@ -164,7 +164,7 @@ youthWelfareApi.get('/reports/summary',async(req,res)=>res.json(await youthWelfa
 youthWelfareApi.get('/reports/trend',async(req,res)=>res.json(await youthWelfareRegistrationTrend({from:req.query.from,to:req.query.to,months:Number(req.query.months)||12,category:req.query.category})));
 youthWelfareApi.get('/reports/export.csv',requireYouthManage,async(req,res)=>{const result=await youthWelfareCsv({q:req.query.q,category:req.query.category,missing:req.query.missing,education_status:req.query.education_status,lcsol_enrolled:req.query.lcsol_enrolled,tab:req.query.tab,age_min:req.query.age_min,age_max:req.query.age_max,cell_leader:req.query.cell_leader,lcsol_status:req.query.lcsol_status,verification_status:req.query.verification_status,from:req.query.from,to:req.query.to},req.actor);res.status(200).type('text/csv').set('Content-Disposition','attachment; filename="lifegen-youth-welfare.csv"').set('Cache-Control','no-store').send(result.csv);});
 youthWelfareApi.get('/search',async(req,res)=>res.json(await youthWelfareGlobalSearch(req.query.q,req.actor)));
-app.use('/api/youth-welfare',(req,res)=>res.status(410).set('Cache-Control','no-store').json({message:'Youth Welfare is now managed separately.'}));
+app.use('/api/youth-welfare',youthWelfareApi);
 app.get('/api/events',requireStaff,async(req,res)=>res.json({revision:await revision()}));
 app.get('/api/events/stream',requireStaff,async(req,res)=>{requirePermission(req.actor,'dashboard:view');await streamEvents(req,res);});
 const methods={
@@ -502,7 +502,7 @@ app.get(['/admin/demo','/admin/demo/'],async(req,res,next)=>{
  if(actor){req.actor=actor;requireBrowserDemoAdmin(req);}
  return page(res,'admin');
 });
-app.use('/youth-welfare',(req,res)=>res.status(410).set('Cache-Control','no-store').type('html').send('<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Youth Welfare</title><main><h1>Youth Welfare has moved</h1><p>Use the separate Youth Welfare website for new welfare registrations and support.</p><p><a href="https://youth-welfare.vercel.app/">Open Youth Welfare</a></p><p><a href="/">Return to LifeGen</a></p></main></html>'));
+app.get(['/youth-welfare','/youth-welfare/'],async(req,res)=>{let actor=null;try{actor=await readStaff(req);}catch{}if(actor&&!actor.permissions.includes('youth_welfare:view'))return res.redirect(303,'/admin');return page(res,'youth-welfare');});
 // Fullscreen VIP announcement projector. Deliberately public and read-only: it
 // exposes only the VIP full name and inviter that are already projected in the
 // room, and pulls them live from /api/public/vip-announcement. No contact
