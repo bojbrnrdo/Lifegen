@@ -372,14 +372,14 @@ async function customMethod(req,name,args) {
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
       [id,person.id,fullName,age,school,inviter,contact,hashToken(recovery),hashed]);
     await logAction(client,actor,'vip_registrations',id,'staff_registration',{person_id:person.id});
-    return {person_id:person.id,vip_registration_id:id,recovery_code:recovery,already_registered:false};
+    return {person_id:person.id,vip_registration_id:id,already_registered:false};
   },{write:true,actor});
  }
  if(name==='registration'){
   const r=(await query('SELECT v.id,v.person_id,v.full_name,v.age,v.school,v.inviter,v.contact,v.review_status,v.created_at,v.reviewed_at,p.person_code,p.status AS person_status FROM vip_registrations v JOIN people p ON p.id=v.person_id WHERE v.id=$1',[validId(args[0])])).rows[0];if(!r)throw httpError(404,'Registration not found.');return r;
  }
  if(name==='reviewRegistration')return transaction(async client=>{const id=validId(args[0]);const r=(await client.query('UPDATE vip_registrations SET review_status=\'reviewed\',reviewed_by=$1,reviewed_at=now() WHERE id=$2 RETURNING id,person_id,review_status',[actor.id,id])).rows[0];if(!r)throw httpError(404,'Registration not found.');await logAction(client,actor,'vip_registrations',id,'reviewed');return r;});
- if(name==='recoverRegistration')return transaction(async client=>{const id=validId(args[0]),code='LG-'+randomToken();if(!(await client.query('UPDATE vip_registrations SET recovery_hash=$1 WHERE id=$2 RETURNING id',[hashToken(code),id])).rows.length)throw httpError(404,'Registration not found.');await logAction(client,actor,'vip_registrations',id,'recovery_code_rotated');return {recovery_code:code};});
+ if(name==='recoverRegistration')throw httpError(410,'VIP recovery codes have been retired.');
  if(name==='pendingCheckins')return (await query('SELECT c.id,c.date_key,c.created_at,c.registration_id,v.person_id,v.full_name,p.person_code FROM vip_checkins c JOIN vip_registrations v ON v.id=c.registration_id JOIN people p ON p.id=v.person_id WHERE c.status=\'pending\' ORDER BY c.created_at DESC')).rows;
  // Verifying a VIP check-in IS the attendance record now. The check-in row used
  // to be mirrored into a general `records` row as well; that table is gone, so
