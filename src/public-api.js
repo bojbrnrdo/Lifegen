@@ -375,7 +375,7 @@ publicRouter.post('/registrations/regular',async(req,res)=>{
    leader=candidates.find((c)=>normalizeName(c.leader_name)===normalizeName(manualName))||null;
    if(!leader)review={needed:true,reason:'manual_leader_unmatched',manual_leader_name:manualName};
   } else {
-   throw httpError(400,'Choose or enter your Cell Leader’s name.');
+   review={needed:true,reason:'no_leader_selected'};
   }
 
   // ---- the person: reuse only one exact email match; ambiguous matches are
