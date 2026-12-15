@@ -967,7 +967,7 @@ function goRegStep(step) {
         if (current) li.setAttribute("aria-current", "step");
         else li.removeAttribute("aria-current");
     });
-    if (step === 2) { loadRegLeaders(); updateYouthWelfareConditions(); updateYouthWelfareAge(); }
+    if (step === 2) loadRegLeaders();
     if (step === 3) renderRegReview();
     $("regular-registration").scrollIntoView({ behavior: REDUCED_MOTION ? "auto" : "smooth", block: "start" });
     const activePanel = qsa("#regular-registration .reg-step").find((panel) => Number(panel.dataset.step) === step);
@@ -995,43 +995,6 @@ function validateRegStep2() {
     !ministry.value && fail(ministry, "Please choose a ministry.");
     if (!wrap.hidden) manual.value.trim().length < 2 && fail(manual, "Please type your Cell Leader's name.");
     else if (!leader.value) fail(leader, "Please choose a Cell Leader or type their name.");
-    if (first) { first.focus(); toast("Please check the highlighted fields.", "alert-triangle"); return false; }
-    return true;
-}
-
-const YW_GRADE_STATUSES = new Set(["currently_studying", "currently_als", "working_student"]);
-function updateYouthWelfareConditions() {
-    const status = $("rg-education-status").value;
-    $("rg-grade-wrap").hidden = !YW_GRADE_STATUSES.has(status);
-    $("rg-school-stop-wrap").hidden = status !== "out_of_school";
-}
-function updateYouthWelfareAge() {
-    const birthday = $("rg-birthdate").value, age = birthday ? ageFromIso(birthday) : NaN;
-    $("rg-age-note").textContent = Number.isInteger(age) && age > 0 && age <= 120 ? "Age: " + age + " years (calculated from your birthday)." : "Age will be calculated from your birthday above.";
-}
-function validateRegStep3() {
-    const address = $("rg-address"), contact = $("rg-contact"), guardian = $("rg-guardian-name"), guardianContact = $("rg-guardian-contact"),
-        education = $("rg-education-status"), grade = $("rg-grade-year"), lcsolEnrolled = $("rg-lcsol-enrolled"), lcsolStatus = $("rg-lcsol-status");
-    [address, contact, guardian, guardianContact, education, grade, lcsolEnrolled, lcsolStatus].forEach(clearFieldError);
-    let first = null;
-    const fail = (el, msg) => { setFieldError(el, msg); first || (first = el); };
-    address.value.trim().length < 2 && fail(address, "Please enter your complete address.");
-    const phoneDigits = contact.value.replace(/\D/g, "");
-    (contact.value.trim().length < 7 || phoneDigits.length < 7) && fail(contact, "Please enter a valid contact number.");
-    guardian.value.trim().length < 2 && fail(guardian, "Please enter your parent/guardian name.");
-    const guardianDigits = guardianContact.value.replace(/\D/g, "");
-    (guardianContact.value.trim().length < 7 || guardianDigits.length < 7) && fail(guardianContact, "Please enter a valid parent/guardian contact number.");
-    !education.value && fail(education, "Please choose your educational status.");
-    if (YW_GRADE_STATUSES.has(education.value) && !grade.value) fail(grade, "Please choose your grade/year level.");
-    !lcsolEnrolled.value && fail(lcsolEnrolled, "Please choose Yes or No for LCSOL enrollment.");
-    !lcsolStatus.value && fail(lcsolStatus, "Please choose your current LCSOL status.");
-    if (lcsolEnrolled.value === "no" && lcsolStatus.value && lcsolStatus.value !== "not_yet_started") fail(lcsolStatus, "LCSOL enrollment is No. Choose Not yet started or correct the enrollment answer.");
-    if (lcsolEnrolled.value === "yes" && lcsolStatus.value === "not_yet_started") fail(lcsolStatus, "LCSOL enrollment is Yes. Choose another status or correct the enrollment answer.");
-    if (!$("rg-youth-consent").checked) {
-        toast("Please agree to the separate Youth Welfare consent statement.", "alert-triangle");
-        $("rg-youth-consent").focus();
-        return false;
-    }
     if (first) { first.focus(); toast("Please check the highlighted fields.", "alert-triangle"); return false; }
     return true;
 }
@@ -1089,10 +1052,7 @@ function renderRegReview() {
         manualName = $("rg-manual").value.trim(),
         leader = currentRegLeader(),
         row = (label, value) => '<div class="reg-review__row"><span>' + esc(label) + "</span><b>" + esc(value || "—") + "</b></div>",
-        selectText = element => element.selectedOptions[0]?.textContent || "—",
-        age = ageFromIso($("rg-birthdate").value),
-        education = $("rg-education-status").value,
-        reasons = qsa('#regular-registration input[name="rg-school-stop-reason"]:checked').map(input => input.parentElement.textContent.trim()).join(", ");
+        age = ageFromIso($("rg-birthdate").value);
     const leaderText = manualOpen ? (manualName || "—") : leader ? leader.leader_name : "—";
     const groupText = manualOpen ? "To be checked and reviewed by our team" : leader?.lifegroup_name || "—";
     const netText = manualOpen ? "—" : leader?.network_leader_name || "No network leader yet — N/A";
@@ -1101,17 +1061,7 @@ function renderRegReview() {
         row("Full name", $("rg-name").value) + row("Email", $("rg-email").value) + row("Birthday", $("rg-birthdate").value) +
         row("Age", Number.isInteger(age) ? String(age) : "") + row("Sex", GENDER_LABELS[$("rg-gender").value] || "") + row("School", $("rg-school").value) +
         "<h4>Ministry &amp; Leaders</h4>" + row("Ministry", $("rg-ministry").value) + row("Invited by", $("rg-inviter").value) +
-        row("Cell Leader’s Name", leaderText) + row("Lifegroup", groupText) + row("Network leader", netText) + row("Open Cell", cellText) +
-        "<h4>Youth Welfare · Personal Information</h4>" + row("Messenger/Facebook Name", $("rg-messenger").value) +
-        row("Complete Address", $("rg-address").value) + row("Contact Number", $("rg-contact").value) +
-        row("Parent/Guardian Name", $("rg-guardian-name").value) + row("Parent/Guardian Contact Number", $("rg-guardian-contact").value) +
-        "<h4>Youth Welfare · Educational Status</h4>" + row("Educational status", selectText($("rg-education-status")));
-    if (YW_GRADE_STATUSES.has(education)) html += row("Grade/year · A.Y. 2026–2027", selectText($("rg-grade-year")));
-    if (education === "out_of_school") html += row("When did you stop attending school?", selectText($("rg-school-stop-period"))) +
-        row("Reasons why you stopped attending school", reasons) + row("Willing to continue studies?", selectText($("rg-continue-studies")));
-    html += "<h4>Youth Welfare · LCSOL Progress</h4>" + row("Date invited to church", $("rg-church-invited-date").value) +
-        row("Enrolled in LCSOL?", selectText($("rg-lcsol-enrolled"))) + row("Current LCSOL status", selectText($("rg-lcsol-status"))) +
-        row("Youth Welfare consent", $("rg-youth-consent").checked ? "Agreed" : "Not agreed");
+        row("Cell Leader’s Name", leaderText) + row("Lifegroup", groupText) + row("Network leader", netText) + row("Open Cell", cellText);
     $("rgReview").innerHTML = html;
 }
 
@@ -1133,13 +1083,10 @@ $("regular-form").addEventListener("submit", (e) => {
 });
 $("rgBackWelfare").addEventListener("click", () => goRegStep(1));
 $("rgNextWelfare").addEventListener("click", () => {
-    if (validateRegStep2() && validateRegStep3()) goRegStep(3);
+    if (validateRegStep2()) goRegStep(3);
 });
 $("rgBackReview").addEventListener("click", () => goRegStep(2));
 
-$("rg-education-status").addEventListener("change", updateYouthWelfareConditions);
-$("rg-birthdate").addEventListener("input", updateYouthWelfareAge);
-$("rg-birthdate").addEventListener("change", updateYouthWelfareAge);
 $("rg-gender").addEventListener("change", () => { if (regStepNow === 2) loadRegLeaders(); });
 $("rg-leader").addEventListener("change", () => { $("rg-leader").dataset.selected = $("rg-leader").value; updateRegAssignment(); });
 $("rgManualToggle").addEventListener("click", () => {
@@ -1157,15 +1104,13 @@ $("rgManualToggle").addEventListener("click", () => {
 $("rgSubmit").addEventListener("click", async () => {
     if (regSubmitting) return;
     if (!$("rg-consent").checked) { toast("Please read and agree to the privacy notice.", "alert-triangle"); $("rg-consent").focus(); return; }
-    if (!validateRegStep2() || !validateRegStep3()) {
+    if (!validateRegStep2()) {
         goRegStep(2);
         qsa('#regular-registration .reg-step[data-step="2"] [aria-invalid="true"]').at(0)?.focus({ preventScroll: true });
         return;
     }
     const manualOpen = !$("rgManualWrap").hidden,
-        leader = currentRegLeader(),
-        educationStatus = $("rg-education-status").value,
-        outOfSchool = educationStatus === "out_of_school";
+        leader = currentRegLeader();
     const payload = {
         full_name: $("rg-name").value.trim(),
         email: $("rg-email").value.trim(),
@@ -1176,22 +1121,6 @@ $("rgSubmit").addEventListener("click", async () => {
         invited_by: $("rg-inviter").value.trim() || null,
         leader_person_id: !manualOpen && leader ? leader.leader_person_id : null,
         leader_name_manual: manualOpen ? $("rg-manual").value.trim() : null,
-        youth_welfare: {
-            consent: $("rg-youth-consent").checked,
-            messenger_facebook_name: $("rg-messenger").value.trim() || null,
-            complete_address: $("rg-address").value.trim(),
-            contact_number: $("rg-contact").value.trim(),
-            parent_guardian_name: $("rg-guardian-name").value.trim(),
-            parent_guardian_contact_number: $("rg-guardian-contact").value.trim(),
-            education_status: educationStatus,
-            grade_year_level: YW_GRADE_STATUSES.has(educationStatus) ? $("rg-grade-year").value : null,
-            school_stop_period: outOfSchool ? $("rg-school-stop-period").value || null : null,
-            school_stop_reasons: outOfSchool ? qsa('#regular-registration input[name="rg-school-stop-reason"]:checked').map(input => input.value) : [],
-            continue_studies: outOfSchool ? $("rg-continue-studies").value || null : null,
-            church_invited_at: $("rg-church-invited-date").value || null,
-            lcsol_enrolled: $("rg-lcsol-enrolled").value === "yes" ? true : $("rg-lcsol-enrolled").value === "no" ? false : null,
-            lcsol_status: $("rg-lcsol-status").value || null
-        }
     };
     const submitError = $("rgSubmitError"), submitButton = $("rgSubmit");
     submitError.hidden = true;
@@ -1200,7 +1129,7 @@ $("rgSubmit").addEventListener("click", async () => {
     try {
         const r = await DB.addRegularRegistration(payload);
         let note = r && r.review && r.review.needed ? (REG_REVIEW_NOTES[r.review.reason] || "Part of your registration is waiting for admin review.") : "";
-        if (r?.welfare_submission === "pending_review") note = [note, "Your Youth Welfare answers were received as a proposed update. An authorized administrator will review them before they replace previously saved answers."].filter(Boolean).join(" ");
+
         showRegSuccess({
             title: "Registration Successful!",
             message: "Welcome to the LIFEGEN family. Your registration has been recorded.",
