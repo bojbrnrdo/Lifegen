@@ -71,7 +71,7 @@ const apiFetch = async (input, init = {}) => {
     if (regularError) return jsonResponse(regularError.body, regularError.status);
     return jsonResponse(regularResponse, regularResponse.person_created ? 201 : 200);
   }
-  if (path === '/api/public/registrations') return jsonResponse({ vip: { id: '1', person_id: '2', name: 'Vip Person', created_at: new Date().toISOString() }, recovery_code: 'LG-testrecoverycode123' });
+  if (path === '/api/public/registrations') return jsonResponse({ vip: { id: '1', person_id: '2', name: 'Vip Person', created_at: new Date().toISOString() } });
   if (path === '/api/public/vip/restore') return jsonResponse({ vip: { id: '1', person_id: '2', name: 'Vip Person' } });
   if (path === '/api/public/vip') return jsonResponse({ registered: true, vip: { id: '1', person_id: '2', name: 'Returning VIP' }, checkins: [], attendance: [], state: null });
   if (path.startsWith('/api/public/vip')) return jsonResponse({ registered: false, vip: null, checkins: [], attendance: [], state: null });
@@ -136,7 +136,7 @@ section('UNIFIED REGISTRATION');
 const choose = type => { doc.querySelector('input[name="rg-attendee-type"][value="'+type+'"]').checked=true; };
 const fillBasic = () => { type($('rg-name'),'Reg Check Person'); type($('rg-birthdate'),'2003-06-15'); $('rg-gender').value='male'; type($('rg-school'),'Reg Check School'); };
 check('registration starts on the shared entry screen',visible($('reg-choice')) && !visible($('regular-registration')));
-check('VIP recovery remains available',Boolean($('show-vip-recovery')));
+check('VIP recovery controls are removed',!$('show-vip-recovery') && !$('vip-recovery-form'));
 click($('startRegistration'));
 check('only one registration form is present',visible($('regular-registration')) && !$('vip-signup-form'));
 choose('regular');
